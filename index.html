@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noctavia Fluid</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: stylish, editorial, quiet — matches Noctavia Texture Maker.
+   IDEA: a darkroom where the fluid is developed: near-black field, hairlines, numbered steps, one violet accent.
+   PICTURE: the live simulation itself, framed by crop marks.
+   TYPE: Space Grotesk (display), JetBrains Mono (labels/numbers), system JP sans.
+   LAYOUT: top rail / preview + transport left / numbered control column right; stacks under 900px. */
+:root{color-scheme:dark;--bg:#07060a;--panel:#0b0a0f;--line:#24202e;--line2:#3a3348;--ink:#eeeaf5;--mute:#8a8397;--dim:#5c5669;--acc:#b98cff;--acc2:#8a5cf0;--field:#111017;
+  --disp:"Space Grotesk",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.55 system-ui,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+::selection{background:var(--acc2);color:#fff}
+:focus-visible{outline:1px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 420px;grid-template-rows:auto minmax(0,1fr);height:100vh}
+.rail{grid-column:1/-1;display:flex;align-items:center;gap:24px;padding:14px 28px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;gap:14px;margin-right:auto}
+.brand h1{margin:0;font:300 22px/1 var(--disp);letter-spacing:.32em;text-transform:uppercase}
+.brand h1 b{font-weight:700}
+.brand p{margin:0;color:var(--mute);font:400 10.5px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase}
+.rail .meta{font:400 10.5px/1 var(--mono);letter-spacing:.18em;color:var(--dim);text-transform:uppercase;display:flex;gap:22px}
+.rail .meta em{font-style:normal;color:var(--acc)}
+.stage{display:flex;flex-direction:column;padding:20px 28px 18px;gap:14px;border-right:1px solid var(--line);min-height:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
+.grp{display:flex;align-items:center;gap:10px}
+.lbl{color:var(--dim);font:400 10px/1 var(--mono);letter-spacing:.2em;text-transform:uppercase}
+.seg{display:inline-flex;gap:2px}
+.seg button{background:none;border:0;border-bottom:1px solid transparent;padding:6px 8px;min-height:32px;cursor:pointer;color:var(--mute);font-size:12px}
+.seg button:hover{color:var(--ink)}
+.seg button.on{color:var(--ink);border-bottom-color:var(--acc)}
+.view{flex:1;display:grid;place-items:center;min-height:300px}
+.frame{position:relative;padding:14px}
+.frame::before,.frame::after,.frame i::before,.frame i::after{content:"";position:absolute;width:14px;height:14px;border:1px solid var(--line2)}
+.frame::before{left:0;top:0;border-right:0;border-bottom:0}.frame::after{right:0;top:0;border-left:0;border-bottom:0}
+.frame i::before{left:0;bottom:0;border-right:0;border-top:0}.frame i::after{right:0;bottom:0;border-left:0;border-top:0}
+#view,#flip{width:min(100%,calc(100vh - 250px));aspect-ratio:1;background:#000;display:block}
+#flip{display:none}
+.transport{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.transport .time{margin-left:auto;font:400 11px/1 var(--mono);color:var(--mute);letter-spacing:.1em;font-variant-numeric:tabular-nums}
+#status{color:var(--mute);font:400 10.5px/1.4 var(--mono);letter-spacing:.08em;min-height:1.4em}
+.panel{overflow-y:auto;background:var(--panel);padding:0 0 60px;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+details{border-bottom:1px solid var(--line);padding:0 24px}
+summary{cursor:pointer;padding:18px 0 14px;list-style:none;display:grid;grid-template-columns:2.6em minmax(0,1fr) auto;align-items:baseline;gap:4px}
+summary::-webkit-details-marker{display:none}
+summary .no{font:400 10.5px/1 var(--mono);color:var(--acc);letter-spacing:.1em}
+summary .tt{display:flex;flex-direction:column;gap:5px}
+summary .en{font:500 15px/1 var(--disp);letter-spacing:.22em;text-transform:uppercase}
+summary .jp{font-size:11px;color:var(--mute);line-height:1}
+summary::after{content:"";width:9px;height:9px;border-right:1px solid var(--mute);border-bottom:1px solid var(--mute);transform:rotate(45deg) translateY(-3px);transition:transform .2s}
+details[open]>summary::after{transform:rotate(225deg)}
+details[open]{padding-bottom:16px}
+.presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.presets button{background:none;border:1px solid var(--line);padding:10px 6px;min-height:44px;cursor:pointer;color:var(--mute);font-size:12px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.presets button small{font:400 9.5px/1 var(--mono);letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
+.presets button:hover{border-color:var(--line2);color:var(--ink)}
+.presets button.on{border-color:var(--acc);color:var(--ink)}
+.row{display:grid;grid-template-columns:8.4em minmax(0,1fr) 3.6em;gap:10px;align-items:center;margin:4px 0}
+.row label{font-size:11.5px;color:var(--mute)}
+.row output{font:400 11px/1 var(--mono);text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--line2)}
+input[type=range]::-moz-range-track{height:1px;background:var(--line2)}
+input[type=range]::-moz-range-progress{height:1px;background:var(--acc)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;margin-top:-5px;background:var(--bg);border:1px solid var(--acc);transform:rotate(45deg)}
+input[type=range]::-moz-range-thumb{width:9px;height:9px;border-radius:0;background:var(--bg);border:1px solid var(--acc);transform:rotate(45deg)}
+input[type=range]:hover::-webkit-slider-thumb{background:var(--acc)}
+select{background:var(--field);border:0;border-bottom:1px solid var(--line2);border-radius:0;padding:5px 6px;min-height:32px;width:100%}
+input[type=color]{width:100%;height:28px;border:1px solid var(--line2);background:none;padding:1px;cursor:pointer}
+.check{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:12px;cursor:pointer}
+.check input{-webkit-appearance:none;appearance:none;width:14px;height:14px;border:1px solid var(--line2);margin:0;display:grid;place-items:center;flex:none;cursor:pointer}
+.check input:checked{border-color:var(--acc)}
+.check input:checked::after{content:"";width:6px;height:6px;background:var(--acc)}
+.btn{background:none;border:1px solid var(--line2);border-radius:0;padding:8px 12px;min-height:38px;cursor:pointer;font:500 11px/1.2 var(--disp);letter-spacing:.14em}
+.btn:hover{border-color:var(--ink)}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn.pri:hover{background:var(--acc);border-color:var(--acc)}
+.btn:disabled{opacity:.4;cursor:default}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.btns .btn{flex:1}
+.note{color:var(--dim);font-size:11px;margin:4px 0 8px;line-height:1.6}
+h3{font:400 10px/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--acc);margin:18px 0 6px;display:flex;align-items:center;gap:10px}
+h3::after{content:"";flex:1;height:1px;background:var(--line)}
+@media(max-width:900px){.app{grid-template-columns:1fr;grid-template-rows:auto;height:auto}.stage{border-right:0;border-bottom:1px solid var(--line);padding:16px}.rail{padding:12px 16px}.rail .meta{display:none}#view,#flip{width:min(100%,520px)}details{padding:0 16px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="rail">
+  <div class="brand"><h1><b>Noctavia</b> Fluid</h1><p>Flipbook fluid simulator</p></div>
+  <div class="meta"><span><em>GPU</em> smoke / fire / combustion</span><span>Sprite sheet / Motion vector</span><span>流体シミュレーションでスプライトを作る</span></div>
+</header>
+<section class="stage">
+  <div class="bar">
+    <span class="grp"><span class="lbl">View</span><div class="seg" id="segView">
+      <button data-v="0" class="on">カラー</button><button data-v="2">アルファ</button><button data-v="3">発光だけ</button><button data-v="4">モーションベクター</button></div></span>
+    <span class="grp"><span class="lbl">Back</span><div class="seg" id="segBg">
+      <button data-v="1" class="on">チェック</button><button data-v="0">黒</button><button data-v="2">グレー</button></div></span>
+  </div>
+  <div class="view"><div class="frame"><i></i>
+    <canvas id="view" width="640" height="640" aria-label="シミュレーションのプレビュー"></canvas>
+    <canvas id="flip" width="512" height="512" aria-label="書き出したフリップブックの再生"></canvas>
+  </div></div>
+  <div class="transport">
+    <button class="btn pri" id="play">一時停止</button>
+    <button class="btn" id="reset">最初から</button>
+    <button class="btn" id="step">1コマ進む</button>
+    <button class="btn" id="flipBtn" disabled>書き出し結果を再生</button>
+    <span class="time" id="time">0.00 s</span>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+</section>
+<aside class="panel" id="panel"></aside>
+</div>
+
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+out vec2 vUv;
+void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }
+</script>
+<script id="fs-common" type="x-shader/x-fragment">
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uTexel;
+float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x){
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm3(vec3 x){ float s = 0.0, a = 0.5; for(int i = 0; i < 4; i++){ s += a * vnoise(x); x = x * 2.03 + 7.1; a *= 0.5; } return s; }
+float edgeFade(vec2 uv){ vec2 e = min(uv, 1.0 - uv); return smoothstep(0.0, 3.0 * uTexel.x, min(e.x, e.y)); }
+</script>
+<script id="fs-advect" type="x-shader/x-fragment">
+uniform sampler2D uVel, uSrc; uniform float uDt; uniform vec4 uKeep;
+void main(){
+  vec2 v = texture(uVel, vUv).xy;
+  vec2 p = vUv - uDt * v;
+  o = texture(uSrc, p) * uKeep * edgeFade(vUv);
+}
+</script>
+<script id="fs-mc" type="x-shader/x-fragment">
+// MacCormack correction: sharper advection, clamped to the source neighbourhood to stay stable
+uniform sampler2D uVel, uSrc, uHat, uBar; uniform float uDt, uN; uniform vec4 uKeep;
+void main(){
+  vec2 v = texture(uVel, vUv).xy;
+  vec2 g = (vUv - uDt * v) * uN - 0.5;
+  ivec2 i0 = clamp(ivec2(floor(g)), ivec2(0), ivec2(int(uN) - 2));
+  vec4 a = texelFetch(uSrc, i0, 0), b = texelFetch(uSrc, i0 + ivec2(1, 0), 0), c = texelFetch(uSrc, i0 + ivec2(0, 1), 0), d = texelFetch(uSrc, i0 + ivec2(1, 1), 0);
+  vec4 mn = min(min(a, b), min(c, d)), mx = max(max(a, b), max(c, d));
+  vec4 r = texture(uHat, vUv) + 0.5 * (texture(uSrc, vUv) - texture(uBar, vUv));
+  o = clamp(r, mn, mx) * uKeep * edgeFade(vUv);
+}
+</script>
+<script id="fs-pupd" type="x-shader/x-fragment">
+// ember particles: xy position, z remaining life, w random id
+uniform sampler2D uPart, uVel; uniform float uDt, uTime, uSeed, uRate, uLife, uRise, uFollow, uJit, uOn, uShape, uRad; uniform vec2 uPos;
+void main(){
+  ivec2 ij = ivec2(gl_FragCoord.xy); vec4 p = texelFetch(uPart, ij, 0);
+  float id = float(ij.x + ij.y * 97) + 0.5;
+  if(p.z <= 0.0){
+    if(uOn > 0.5 && hash(vec3(id * 0.0137, uTime * 7.13, uSeed)) < uRate * uDt){
+      float h1 = hash(vec3(id, uTime, 1.7)), h2 = hash(vec3(id, uTime, 3.1)), h3 = hash(vec3(id, uTime, 5.3));
+      vec2 off = uShape > 0.5 && uShape < 1.5 || uShape > 2.5 ? vec2((h1 - 0.5) * 2.0 * uRad, (h2 - 0.2) * 0.06) : (vec2(h1, h2) - 0.5) * 1.6 * uRad;
+      p = vec4(uPos + off, uLife * (0.4 + 0.8 * h3), hash(vec3(id, 2.2, uSeed)));
+    }
+  } else {
+    vec2 v = texture(uVel, p.xy).xy * uFollow + vec2(0.0, uRise);
+    vec3 q = vec3(p.xy * 14.0, uTime * 1.5 + p.w * 10.0);
+    vec2 j = vec2(vnoise(q) - 0.5, vnoise(q + 5.7) - 0.5) * uJit;
+    p.xy += (v + j) * uDt; p.z -= uDt;
+    if(p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) p.z = 0.0;
+  }
+  o = p;
+}
+</script>
+<script id="vs-pts" type="x-shader/x-vertex">#version 300 es
+uniform sampler2D uPart; uniform float uSize, uLife, uTime; uniform int uPW;
+out float vA;
+void main(){
+  ivec2 ij = ivec2(gl_VertexID % uPW, gl_VertexID / uPW); vec4 p = texelFetch(uPart, ij, 0);
+  if(p.z <= 0.0){ gl_Position = vec4(3.0, 3.0, 0.0, 1.0); gl_PointSize = 1.0; vA = 0.0; return; }
+  float lf = clamp(p.z / uLife, 0.0, 1.0);
+  gl_Position = vec4(p.xy * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = max(1.0, uSize * (0.35 + 1.1 * fract(p.w * 7.31)) * (0.4 + 0.6 * lf));
+  vA = smoothstep(0.0, 0.35, lf) * (0.65 + 0.35 * sin(uTime * 23.0 + p.w * 61.0));
+}
+</script>
+<script id="fs-pts" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+in float vA; out vec4 o;
+void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = (1.0 - smoothstep(0.0, 1.0, d)); a = a * a * vA; o = vec4(a, a, a, a); }
+</script>
+<script id="fs-react" type="x-shader/x-fragment">
+// state: r smoke, g temperature, b fuel, a burn (this step)
+uniform sampler2D uState; uniform float uDt, uIgnite, uBurn, uHeat, uSoot;
+void main(){
+  vec4 s = texture(uState, vUv);
+  float burn = min(s.b, uBurn * uDt * smoothstep(uIgnite, uIgnite + 0.05, s.g) * (0.3 + s.b));
+  s.b -= burn; s.g += burn * uHeat; s.r += burn * uSoot; s.a = burn / max(uDt, 1e-4);
+  o = s;
+}
+</script>
+<script id="fs-emit" type="x-shader/x-fragment">
+uniform sampler2D uState; uniform float uDt, uTime, uSeed, uShape, uRad, uNoise, uOn, uPuff;
+uniform vec2 uPos; uniform vec3 uRate;
+float shapeMask(vec2 uv){
+  vec2 d = uv - uPos;
+  if(uShape < 0.5) return 1.0 - smoothstep(uRad * 0.6, uRad, length(d));
+  if(uShape < 1.5) return (1.0 - smoothstep(uRad * 0.85, uRad, abs(d.x))) * (1.0 - smoothstep(0.012, 0.03, abs(d.y)));
+  if(uShape > 2.5){
+    float spots = 0.35 + 0.65 * smoothstep(0.35, 0.65, fbm3(vec3(uv.x * 26.0, uv.y * 8.0, uTime * 0.7 + uSeed)));
+    return (1.0 - smoothstep(uRad * 0.8, uRad, abs(d.x))) * (1.0 - smoothstep(0.0, 0.05, abs(d.y + 0.01))) * spots * 1.6;
+  }
+  return 1.0 - smoothstep(0.008, 0.025, abs(length(d) - uRad));
+}
+void main(){
+  vec4 s = texture(uState, vUv);
+  float m = shapeMask(vUv);
+  float n = fbm3(vec3(vUv * 18.0, uTime * 2.0 + uSeed));
+  m *= mix(1.0, smoothstep(0.3, 0.7, n), uNoise) * uOn;
+  float pulse = smoothstep(0.35, 0.75, vnoise(vec3(vUv.x * 9.0 + uSeed, uTime * 7.0, 3.0)));
+  m *= mix(1.0, 0.15 + 1.35 * pulse, uPuff);
+  s.rgb += m * uRate * uDt;
+  o = s;
+}
+</script>
+<script id="fs-emitvel" type="x-shader/x-fragment">
+uniform sampler2D uVel; uniform float uShape, uRad, uOn, uUp, uOut, uTime, uSeed;
+uniform vec2 uPos;
+void main(){
+  vec2 v = texture(uVel, vUv).xy;
+  vec2 d = vUv - uPos;
+  float m;
+  if(uShape < 0.5) m = 1.0 - smoothstep(uRad * 0.6, uRad * 1.1, length(d));
+  else if(uShape < 1.5 || uShape > 2.5) m = (1.0 - smoothstep(uRad * 0.85, uRad, abs(d.x))) * (1.0 - smoothstep(0.015, 0.05, abs(d.y)));
+  else m = 1.0 - smoothstep(0.01, 0.035, abs(length(d) - uRad));
+  vec2 out_ = (uShape > 0.5 && uShape < 1.5) || uShape > 2.5 ? vec2(sign(d.x) * smoothstep(0.0, uRad, abs(d.x)), 0.0) : normalize(d + 1e-5);
+  float jitter = fbm3(vec3(vUv * 10.0, uTime * 3.0 + uSeed * 2.0)) * 2.0 - 1.0;
+  vec2 target = vec2(0.0, uUp) + out_ * uOut * (0.8 + 0.4 * jitter);
+  o = vec4(mix(v, target, m * uOn * 0.6), 0.0, 1.0);
+}
+</script>
+<script id="fs-curl" type="x-shader/x-fragment">
+uniform sampler2D uVel;
+void main(){
+  float L = texture(uVel, vUv - vec2(uTexel.x, 0)).y, R = texture(uVel, vUv + vec2(uTexel.x, 0)).y;
+  float B = texture(uVel, vUv - vec2(0, uTexel.y)).x, T = texture(uVel, vUv + vec2(0, uTexel.y)).x;
+  o = vec4(0.5 * (R - L - T + B), 0, 0, 1);
+}
+</script>
+<script id="fs-force" type="x-shader/x-fragment">
+uniform sampler2D uVel, uState, uCurl; uniform float uDt, uBuoy, uWeight, uVort, uTurb, uNSize, uTime, uSeed; uniform vec2 uWind;
+void main(){
+  vec2 v = texture(uVel, vUv).xy; vec4 s = texture(uState, vUv);
+  float cL = abs(texture(uCurl, vUv - vec2(uTexel.x, 0)).x), cR = abs(texture(uCurl, vUv + vec2(uTexel.x, 0)).x);
+  float cB = abs(texture(uCurl, vUv - vec2(0, uTexel.y)).x), cT = abs(texture(uCurl, vUv + vec2(0, uTexel.y)).x);
+  float c = texture(uCurl, vUv).x;
+  vec2 g = vec2(cR - cL, cT - cB); g /= length(g) + 1e-5;
+  vec2 vf = vec2(g.y, -g.x) * c * uVort;
+  // curl noise turbulence, strongest where there is smoke/heat
+  float e = 0.01; vec3 q = vec3(vUv * uNSize, uTime * 0.6 + uSeed);
+  float n1 = fbm3(q + vec3(0, e * uNSize, 0)), n2 = fbm3(q - vec3(0, e * uNSize, 0));
+  float n3 = fbm3(q + vec3(e * uNSize, 0, 0)), n4 = fbm3(q - vec3(e * uNSize, 0, 0));
+  vec2 turb = vec2(n1 - n2, -(n3 - n4)) / (2.0 * e) * 0.12;
+  float presence = clamp(s.r * 0.5 + s.g, 0.0, 1.0);
+  vec2 f = vec2(0.0, s.g * uBuoy - s.r * uWeight * 0.3) + uWind + vf + turb * uTurb * presence;
+  vec2 nv = v + f * uDt; float m = length(nv); if(m > 2.0) nv *= 2.0 / m;
+  o = vec4(nv, 0, 1);
+}
+</script>
+<script id="fs-div" type="x-shader/x-fragment">
+uniform sampler2D uVel, uState; uniform float uExpand;
+void main(){
+  float L = texture(uVel, vUv - vec2(uTexel.x, 0)).x, R = texture(uVel, vUv + vec2(uTexel.x, 0)).x;
+  float B = texture(uVel, vUv - vec2(0, uTexel.y)).y, T = texture(uVel, vUv + vec2(0, uTexel.y)).y;
+  float burn = texture(uState, vUv).a;
+  o = vec4(0.5 * (R - L + T - B) - burn * uExpand * 0.02, 0, 0, 1);
+}
+</script>
+<script id="fs-jacobi" type="x-shader/x-fragment">
+uniform sampler2D uP, uDiv;
+void main(){
+  float L = texture(uP, vUv - vec2(uTexel.x, 0)).x, R = texture(uP, vUv + vec2(uTexel.x, 0)).x;
+  float B = texture(uP, vUv - vec2(0, uTexel.y)).x, T = texture(uP, vUv + vec2(0, uTexel.y)).x;
+  o = vec4((L + R + B + T - texture(uDiv, vUv).x) * 0.25, 0, 0, 1);
+}
+</script>
+<script id="fs-grad" type="x-shader/x-fragment">
+uniform sampler2D uVel, uP;
+void main(){
+  float L = texture(uP, vUv - vec2(uTexel.x, 0)).x, R = texture(uP, vUv + vec2(uTexel.x, 0)).x;
+  float B = texture(uP, vUv - vec2(0, uTexel.y)).x, T = texture(uP, vUv + vec2(0, uTexel.y)).x;
+  o = vec4(texture(uVel, vUv).xy - 0.5 * vec2(R - L, T - B), 0, 1);
+}
+</script>
+<script id="fs-scale" type="x-shader/x-fragment">
+uniform sampler2D uSrc; uniform float uK;
+void main(){ o = texture(uSrc, vUv) * uK; }
+</script>
+<script id="fs-render" type="x-shader/x-fragment">
+uniform sampler2D uState, uVel, uEmb;
+uniform int uMode, uBg;
+uniform float uSharp, uDetail, uDFreq, uTime, uEmbB, uTongue, uTFreq, uLick, uSrcMix, uIgn;
+uniform vec3 uRamp[4]; uniform vec3 uSmoke;
+uniform float uFire, uFireScale, uDens, uShade, uAmb, uGlow, uMV, uVelK;
+uniform vec2 uLight;
+vec3 ramp(float t){
+  t = clamp(t, 0.0, 1.0) * 3.0;
+  return t < 1.0 ? mix(uRamp[0], uRamp[1], t) : t < 2.0 ? mix(uRamp[1], uRamp[2], t - 1.0) : mix(uRamp[2], uRamp[3], t - 2.0);
+}
+void main(){
+  // licking: shift where we read the fire from, with noise stretched upward
+  vec3 lq = vec3(vUv.x * uTFreq * 0.5, vUv.y * uTFreq * 0.12 - uTime * 1.6, uTime * 0.7);
+  vec2 lick = vec2(fbm3(lq) - 0.5, (fbm3(lq + 9.1) - 0.5) * 0.4) * uLick * 0.08;
+  vec4 s = texture(uState, vUv);
+  vec4 sf = texture(uState, vUv + lick);
+  float sm = max(s.r, 0.0), tp = max(sf.g, 0.0);
+  float aS = 1.0 - exp(-sm * uDens);
+  // self shadowing: march toward the light through the smoke
+  float acc = 0.0;
+  float jt = hash(vec3(gl_FragCoord.xy, 3.0));
+  for(int i = 1; i <= 22; i++){ acc += max(texture(uState, vUv + uLight * (float(i) - jt) / 22.0).r, 0.0); }
+  acc *= 14.0 / 22.0;
+  float trans = exp(-acc * uDens * 0.09);
+  float lit = mix(1.0, uAmb + (1.0 - uAmb) * trans, uShade);
+  // visible flame = burning fuel (thins toward the tip like a real flame) or plain temperature
+  float burning = max(sf.b, 0.0) * smoothstep(uIgn, uIgn + 0.08, tp) * 1.6;
+  float tf = mix(tp, burning, uSrcMix) * uFireScale;
+  // fine flicker: small rising noise breaks the flame into thin tongues
+  float dn = fbm3(vec3(vUv * uDFreq + vec2(0.0, -uTime * 2.2), uTime * 1.3)) * 2.0 - 0.9;
+  tf *= 1.0 + dn * uDetail * smoothstep(0.02, 0.4, tf);
+  // flame tongues: the threshold wobbles with tall thin noise, so the top edge breaks into points
+  float tn = fbm3(vec3(vUv.x * uTFreq, vUv.y * uTFreq * 0.22 - uTime * 3.0, uTime * 0.9 + 4.0));
+  float th = 0.17 + (tn - 0.45) * uTongue * 0.5 * smoothstep(0.0, 0.5, 1.0 - tf);
+  float w = mix(0.16, 0.012, uSharp);
+  float edge = smoothstep(th - w, th + w, tf);
+  tf = max(tf - max(th - 0.17, 0.0) * 0.6, 0.0);
+  vec3 em = ramp(tf) * uFire * edge * exp(-sm * uDens * 0.12);
+  float e = texture(uEmb, vUv).r;
+  em += ramp(0.5 + 0.3 * min(e, 1.0)) * e * uEmbB;
+  vec3 smokeCol = uSmoke * lit + ramp(min(tf * 1.5, 0.6)) * uGlow * smoothstep(0.02, 0.3, tf);
+  vec3 prem = smokeCol * aS + em;
+  float a = clamp(aS + dot(em, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
+  vec4 col;
+  if(uMode == 4){ vec2 v = texture(uVel, vUv).xy * uMV; col = vec4(clamp(v * 0.5 + 0.5, 0.0, 1.0), 0.0, 1.0); }
+  else if(uMode == 2) col = vec4(vec3(a), 1.0);
+  else if(uMode == 3) col = vec4(min(em, vec3(1.0)), 1.0);
+  else if(uMode == 1) col = vec4(min(prem, vec3(1.0)), 1.0);
+  else col = vec4(a > 0.0 ? min(prem / a, vec3(1.0)) : vec3(0.0), a);
+  if(uBg >= 0 && uMode == 0){
+    vec3 bg = uBg == 0 ? vec3(0.0) : uBg == 2 ? vec3(0.32) : mix(vec3(0.16), vec3(0.24), mod(floor(gl_FragCoord.x / 16.0) + floor(gl_FragCoord.y / 16.0), 2.0));
+    col = vec4(mix(bg, col.rgb, col.a), 1.0);
+  }
+  o = col;
+}
+</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const status = t => { $('status').textContent = t; };
+const CRC = (() => { const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (bytes) => { let c = 0xffffffff; for(let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+async function encodePNG(w, h, rgba){
+  if(typeof CompressionStream === 'undefined'){
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer.slice(0)), w, h), 0, 0);
+    return await new Promise(r => c.toBlob(r, 'image/png'));
+  }
+  const stride = w * 4 + 1; const raw = new Uint8Array(stride * h);
+  for(let y = 0; y < h; y++){ raw[y * stride] = 0; raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * stride + 1); }
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const chunk = (type, data) => {
+    const b = new Uint8Array(12 + data.length); const dv = new DataView(b.buffer);
+    dv.setUint32(0, data.length); for(let i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i);
+    b.set(data, 8); dv.setUint32(8 + data.length, crc32(b.subarray(4, 8 + data.length))); return b;
+  };
+  const ihdr = new Uint8Array(13); const iv = new DataView(ihdr.buffer);
+  iv.setUint32(0, w); iv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]), chunk('IHDR', ihdr), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))], {type: 'image/png'});
+}
+
+
+/* ---------- parameters ---------- */
+const PALETTES = {
+  '炎（黒体）': ['#000000', '#b3200a', '#ff8a1c', '#fff4c8'],
+  '青い炎': ['#000000', '#1030c0', '#3fa9ff', '#e6fbff'],
+  '魔法（紫）': ['#000000', '#5a14b8', '#c27bff', '#fbefff'],
+  '緑の炎': ['#000000', '#0a7a2a', '#5cff6a', '#f2ffe6'],
+  'ノクターヴィア': ['#000000', '#3b0a6e', '#b98cff', '#ffe9ff'],
+};
+const SECTIONS = [
+  ['emit', 'Emitter', '発生源'], ['sim', 'Simulation', 'シミュレーション'], ['burn', 'Combustion', '燃焼'], ['look', 'Look', '見た目'], ['ember', 'Embers', '火の粉']
+];
+const P = [
+  // id, label, section, min, max, step, default
+  ['shape', '形', 'emit', 'sel', ['円', '横線', 'リング', '燃える床（薪）'], 0],
+  ['mode', '出し方', 'emit', 'sel', ['出し続ける', 'バースト（一瞬）'], 0],
+  ['ex', '位置 X', 'emit', 0, 1, 0.01, 0.5],
+  ['ey', '位置 Y', 'emit', 0, 1, 0.01, 0.12],
+  ['rad', '大きさ', 'emit', 0.01, 0.4, 0.005, 0.055],
+  ['burstT', 'バーストの長さ（秒）', 'emit', 0.03, 1.5, 0.01, 0.25],
+  ['up', '上向きの勢い', 'emit', -0.5, 1.5, 0.01, 0.15],
+  ['out', '外向きの勢い', 'emit', 0, 2.5, 0.01, 0],
+  ['enoise', '出口のムラ', 'emit', 0, 1, 0.01, 0.7],
+  ['puff', '燃え方の脈動（ちぎれる炎）', 'emit', 0, 1, 0.01, 0.5],
+  ['rSmoke', '煙の量', 'emit', 0, 10, 0.05, 0.4],
+  ['rTemp', '熱', 'emit', 0, 10, 0.05, 1.6],
+  ['rFuel', '燃料', 'emit', 0, 20, 0.1, 3],
+  ['res', '解像度', 'sim', 'sel', ['128', '192', '256', '384', '512'], 2],
+  ['mc', '高精度の移流（くっきり）', 'sim', 'sel', ['オフ', 'オン'], 1],
+  ['speed', '時間の速さ', 'sim', 0.25, 2, 0.05, 1],
+  ['buoy', '浮力（熱で上昇）', 'sim', 0, 3, 0.01, 1.0],
+  ['weight', '煙の重さ', 'sim', 0, 2, 0.01, 0.1],
+  ['vort', '渦の強さ', 'sim', 0, 6, 0.05, 2.5],
+  ['turb', '乱流ノイズ', 'sim', 0, 3, 0.01, 1.0],
+  ['nsize', 'ノイズの細かさ', 'sim', 1, 20, 0.5, 9],
+  ['windX', '風（横）', 'sim', -0.6, 0.6, 0.01, 0],
+  ['keepS', '煙の残りやすさ', 'sim', 0.3, 1, 0.005, 0.85],
+  ['cool', '冷めやすさ', 'sim', 0, 6, 0.05, 3],
+  ['keepV', '勢いの残りやすさ', 'sim', 0.3, 1, 0.005, 0.95],
+  ['iters', '圧力の計算回数', 'sim', 8, 60, 1, 24],
+  ['ignite', '着火温度', 'burn', 0, 0.6, 0.01, 0.05],
+  ['burnR', '燃える速さ', 'burn', 0, 12, 0.05, 0.8],
+  ['heat', '発熱', 'burn', 0, 5, 0.05, 1.5],
+  ['soot', 'すす（煙になる量）', 'burn', 0, 4, 0.05, 0.4],
+  ['expand', '膨張（爆発の広がり）', 'burn', 0, 8, 0.05, 0.3],
+  ['pal', '炎の色', 'look', 'sel', Object.keys(PALETTES), 0],
+  ['fsrc', '炎の形の元（0=温度 1=燃料）', 'look', 0, 1, 0.01, 1],
+  ['fire', '炎の明るさ', 'look', 0, 4, 0.05, 1.4],
+  ['fscale', '炎の範囲', 'look', 0.2, 3, 0.05, 0.45],
+  ['dens', '煙の濃さ', 'look', 0, 20, 0.1, 5],
+  ['smoke', '煙の色', 'look', 'color', null, '#9a94a3'],
+  ['shade', '陰影', 'look', 0, 1, 0.01, 0.8],
+  ['lightA', '光の向き（度）', 'look', 0, 360, 1, 120],
+  ['amb', '影の明るさ', 'look', 0, 1, 0.01, 0.25],
+  ['glow', '炎が煙を照らす', 'look', 0, 2, 0.01, 0.8],
+  ['sharp', '炎のシャープさ', 'look', 0, 1, 0.01, 0.65],
+  ['tongue', '炎の舌（先のとがり）', 'look', 0, 1.5, 0.01, 0.35],
+  ['tfreq', '舌の細かさ', 'look', 2, 30, 0.5, 9],
+  ['lick', 'ゆらめき（形のうねり）', 'look', 0, 1.5, 0.01, 0.35],
+  ['detail', '炎の細かいゆらぎ', 'look', 0, 1.5, 0.01, 0.35],
+  ['dfreq', 'ゆらぎの細かさ', 'look', 4, 60, 1, 22],
+  ['eAmt', '火の粉の量', 'ember', 0, 3, 0.01, 0],
+  ['eLife', '火の粉の寿命（秒）', 'ember', 0.2, 4, 0.05, 1.6],
+  ['eRise', '上昇', 'ember', -0.3, 1, 0.01, 0.15],
+  ['eFollow', '炎の流れに乗る', 'ember', 0, 1.5, 0.01, 0.9],
+  ['eJit', 'ふらつき', 'ember', 0, 1.5, 0.01, 0.5],
+  ['eSize', '大きさ（px）', 'ember', 1, 12, 0.1, 3.5],
+  ['eBright', '明るさ', 'ember', 0, 4, 0.05, 1.6],
+];
+const DEF = Object.fromEntries(P.map(p => [p[0], p[p.length - 1]]));
+Object.assign(DEF, {eAmt: 0.4,
+  seed: 1, fRes: 256, count: 36, start: 1, every: 2, oColor: true, oMV: false, oEmit: false, oAlpha: false, mv: 4});
+
+const PRESETS = [
+  ['campfire', 'たき火', 'campfire', {}],
+  ['blaze', '燃えさかる炎（高精細）', 'detailed blaze', {shape: 3, mode: 0, ex: 0.5, ey: 0.06, rad: 0.42, up: 0.2, out: 0, enoise: 0.35, rSmoke: 0.15, rTemp: 1.2, rFuel: 4, res: 4, mc: 1, speed: 1, buoy: 1.5, puff: 0.7, tongue: 0.4, tfreq: 11, lick: 0.4, weight: 0.05, vort: 4, turb: 2.6, nsize: 12, keepS: 0.7, cool: 2.6, keepV: 0.97, iters: 30, ignite: 0.05, burnR: 0.75, heat: 0.9, soot: 0.25, expand: 0.4, fire: 1.9, fscale: 0.5, dens: 3, smoke: '#3d3740', shade: 0.7, amb: 0.2, glow: 1.0, sharp: 0.8, detail: 0.55, dfreq: 30, eAmt: 0.6, eLife: 2.2, eRise: 0.12, eFollow: 0.9, eJit: 0.7, eSize: 4, eBright: 2, start: 1.5}],
+  ['explosion', '爆発', 'explosion', {fsrc: 0, start: 0, shape: 0, mode: 1, ex: 0.5, ey: 0.32, rad: 0.09, burstT: 0.15, up: 0.1, out: 0.7, enoise: 0.8, rSmoke: 3, rTemp: 5, rFuel: 9, buoy: 0.8, weight: 0.05, vort: 3, turb: 1.2, nsize: 8, keepS: 0.85, cool: 1.6, keepV: 0.88, ignite: 0.05, burnR: 6, heat: 1.0, soot: 1.2, expand: 1.2, fire: 1.6, fscale: 0.5, dens: 4, smoke: '#6f6a76', shade: 0.85, amb: 0.2, glow: 1.0}],
+  ['smoke', '煙', 'smoke plume', {fsrc: 0, shape: 0, mode: 0, ex: 0.5, ey: 0.1, rad: 0.06, up: 0.2, out: 0, enoise: 0.6, rSmoke: 2.5, rTemp: 0.9, rFuel: 0, buoy: 0.9, weight: 0, vort: 2.5, turb: 1.0, nsize: 7, keepS: 0.9, cool: 0.5, keepV: 0.96, fire: 0, dens: 4, smoke: '#c9c4d1', shade: 0.85, amb: 0.3, glow: 0}],
+  ['magic', '魔法の炎', 'magic flame', {pal: 2, vort: 3.5, turb: 1.3, nsize: 11, rSmoke: 0, soot: 0.15, fire: 1.8, dens: 3, smoke: '#3a2a55', glow: 1.2}],
+  ['dust', '土煙', 'ground dust', {fsrc: 0, start: 0, shape: 1, mode: 1, ex: 0.5, ey: 0.07, rad: 0.3, burstT: 0.25, up: 0.25, out: 0.7, enoise: 0.8, rSmoke: 9, rTemp: 0.4, rFuel: 0, buoy: 0.35, weight: 0.4, vort: 3, turb: 1.3, nsize: 9, keepS: 0.8, cool: 0.6, keepV: 0.88, fire: 0, dens: 5, smoke: '#a08b6e', shade: 0.85, amb: 0.35, glow: 0}],
+  ['torch', 'トーチ（噴射）', 'blowtorch', {fsrc: 0, shape: 0, mode: 0, ex: 0.5, ey: 0.08, rad: 0.035, up: 1.1, out: 0, enoise: 0.4, rSmoke: 0.1, rTemp: 4, rFuel: 6, buoy: 0.6, vort: 1.5, turb: 0.6, nsize: 8, cool: 2, burnR: 6, heat: 1.2, soot: 0.2, expand: 0.2, pal: 1, fire: 1.8, dens: 3, glow: 0.6}],
+];
+let st = Object.assign({}, DEF);
+try { const sv = JSON.parse(localStorage.getItem('noctavia-fluid') || 'null'); if(sv) Object.assign(st, sv); } catch(e){}
+const save = () => { try { localStorage.setItem('noctavia-fluid', JSON.stringify(st)); } catch(e){} };
+
+/* ---------- WebGL ---------- */
+const cv = $('view');
+const gl = cv.getContext('webgl2', {premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false});
+if(!gl){ status('このブラウザはWebGL2に対応していません'); throw new Error('webgl2'); }
+const hasFloat = !!gl.getExtension('EXT_color_buffer_float');
+gl.getExtension('OES_texture_float_linear');
+const IF = hasFloat ? gl.RGBA16F : gl.RGBA8, TY = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+if(!hasFloat) status('この環境は浮動小数テクスチャに非対応のため、品質が下がります');
+const VS = $('vs').textContent.trim(), COMMON = $('fs-common').textContent;
+function prog(id, vsId){
+  const fs = vsId ? $(id).textContent.trim() : '#version 300 es\n' + COMMON + $(id).textContent;
+  const VSRC = vsId ? $(vsId).textContent.trim() : VS;
+  const mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(id + ': ' + gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, VSRC)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(id + ': ' + gl.getProgramInfoLog(p));
+  const cache = {}; p.u = n => (n in cache) ? cache[n] : (cache[n] = gl.getUniformLocation(p, n)); return p;
+}
+let PR;
+try {
+  PR = {};
+  for(const n of ['advect', 'mc', 'pupd', 'react', 'emit', 'emitvel', 'curl', 'force', 'div', 'jacobi', 'grad', 'scale', 'render']) PR[n] = prog('fs-' + n);
+  PR.pts = prog('fs-pts', 'vs-pts');
+} catch(e){ status('シェーダーのエラー: ' + e.message); throw e; }
+gl.bindVertexArray(gl.createVertexArray());
+
+function target(w, h, internal = IF, type = TY, filter = gl.LINEAR){
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, gl.RGBA, type, null);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  return {tex, fb, w, h, free(){ gl.deleteTexture(tex); gl.deleteFramebuffer(fb); }};
+}
+const dbl = (w, h) => { const d = {a: target(w, h), b: target(w, h)}; d.swap = () => { const t = d.a; d.a = d.b; d.b = t; }; d.free = () => { d.a.free(); d.b.free(); }; return d; };
+
+let N = 0, vel, state, pres, div, curl, tmpA, tmpB;
+const PW = 64;
+const PF = hasFloat ? gl.RGBA32F : gl.RGBA8, PT = hasFloat ? gl.FLOAT : gl.UNSIGNED_BYTE;
+const part = {a: target(PW, PW, PF, PT, gl.NEAREST), b: target(PW, PW, PF, PT, gl.NEAREST)}; part.swap = () => { const t = part.a; part.a = part.b; part.b = t; };
+function alloc(){
+  const n = +[128, 192, 256, 384, 512][st.res];
+  if(n === N) return;
+  if(N){ vel.free(); state.free(); pres.free(); div.free(); curl.free(); tmpA.free(); tmpB.free(); }
+  N = n; vel = dbl(N, N); state = dbl(N, N); pres = dbl(N, N); div = target(N, N); curl = target(N, N); tmpA = target(N, N); tmpB = target(N, N);
+}
+const embT = {};
+function embTarget(w){ if(!embT[w]) embT[w] = target(w, w, gl.RGBA8, gl.UNSIGNED_BYTE); return embT[w]; }
+function pass(p, dst, uni){
+  gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fb : null);
+  gl.viewport(0, 0, dst ? dst.w : gl.drawingBufferWidth, dst ? dst.h : gl.drawingBufferHeight);
+  gl.uniform2f(p.u('uTexel'), 1 / N, 1 / N);
+  let unit = 0;
+  for(const k in uni){
+    const v = uni[k], loc = p.u(k); if(loc === null) continue;
+    if(v && v.tex){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v.tex); gl.uniform1i(loc, unit++); }
+    else if(Array.isArray(v) && Array.isArray(v[0])) gl.uniform3fv(loc, v.flat());
+    else if(Array.isArray(v)) (v.length === 2 ? gl.uniform2fv : v.length === 3 ? gl.uniform3fv : v.length === 4 ? gl.uniform4fv : gl.uniform3fv).call(gl, loc, v.flat ? v.flat() : v);
+    else if(typeof v === 'object' && v.i !== undefined) gl.uniform1i(loc, v.i);
+    else gl.uniform1f(loc, v);
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const srgbToLin = c => c.map(x => x);
+
+let simT = 0, frameNo = 0;
+function resetSim(){
+  alloc();
+  for(const t of [vel.a, vel.b, state.a, state.b, pres.a, pres.b, div, curl, part.a, part.b]){ gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  simT = 0; frameNo = 0;
+}
+const FRAME_DT = 1 / 30;
+function advect(f, velTex, dt, keep){
+  if(!st.mc){ pass(PR.advect, f.b, {uVel: velTex, uSrc: f.a, uDt: dt, uKeep: keep}); f.swap(); return; }
+  pass(PR.advect, tmpA, {uVel: velTex, uSrc: f.a, uDt: dt, uKeep: [1, 1, 1, 1]});
+  pass(PR.advect, tmpB, {uVel: velTex, uSrc: tmpA, uDt: -dt, uKeep: [1, 1, 1, 1]});
+  pass(PR.mc, f.b, {uVel: velTex, uSrc: f.a, uHat: tmpA, uBar: tmpB, uDt: dt, uN: N, uKeep: keep}); f.swap();
+}
+function stepSim(){
+  const dt = FRAME_DT * st.speed / 2;
+  for(let sub = 0; sub < 2; sub++){
+    const on = st.mode === 1 ? (simT < st.burstT ? 1 : 0) : 1;
+    const kS = Math.pow(st.keepS, dt), kV = Math.pow(st.keepV, dt), kT = Math.exp(-st.cool * dt);
+    pass(PR.advect, vel.b, {uVel: vel.a, uSrc: vel.a, uDt: dt, uKeep: [kV, kV, 1, 1]}); vel.swap();
+    advect(state, vel.a, dt, [kS, kT, 0.995, 0]);
+    const emitU = {uPuff: st.puff, uState: state.a, uDt: dt, uTime: simT, uSeed: st.seed * 13.7, uShape: st.shape, uRad: st.rad, uNoise: st.enoise, uOn: on, uPos: [st.ex, st.ey], uRate: [st.rSmoke, st.rTemp, st.rFuel]};
+    pass(PR.emit, state.b, emitU); state.swap();
+    pass(PR.react, state.b, {uState: state.a, uDt: dt, uIgnite: st.ignite, uBurn: st.burnR, uHeat: st.heat, uSoot: st.soot}); state.swap();
+    pass(PR.emitvel, vel.b, {uVel: vel.a, uShape: st.shape, uRad: st.rad, uOn: on, uUp: st.up, uOut: st.out, uTime: simT, uSeed: st.seed * 13.7, uPos: [st.ex, st.ey]}); vel.swap();
+    pass(PR.curl, curl, {uVel: vel.a});
+    pass(PR.force, vel.b, {uVel: vel.a, uState: state.a, uCurl: curl, uDt: dt, uBuoy: st.buoy, uWeight: st.weight, uVort: st.vort * 15 * Math.sqrt(N / 256), uTurb: st.turb, uNSize: st.nsize, uTime: simT, uSeed: st.seed * 7.3, uWind: [st.windX, 0]}); vel.swap();
+    pass(PR.div, div, {uVel: vel.a, uState: state.a, uExpand: st.expand});
+    pass(PR.scale, pres.b, {uSrc: pres.a, uK: 0.8}); pres.swap();
+    for(let i = 0; i < st.iters; i++){ pass(PR.jacobi, pres.b, {uP: pres.a, uDiv: div}); pres.swap(); }
+    pass(PR.grad, vel.b, {uVel: vel.a, uP: pres.a}); vel.swap();
+    if(st.eAmt > 0){
+      pass(PR.pupd, part.b, {uPart: part.a, uVel: vel.a, uDt: dt, uTime: simT, uSeed: st.seed * 3.1, uRate: st.eAmt, uLife: st.eLife, uRise: st.eRise, uFollow: st.eFollow, uJit: st.eJit, uOn: on, uShape: st.shape, uRad: st.rad, uPos: [st.ex, st.ey]}); part.swap();
+    }
+    simT += dt;
+  }
+  frameNo++;
+}
+function drawEmbers(w){
+  const t = embTarget(w);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, w, w); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  if(st.eAmt > 0){
+    gl.useProgram(PR.pts);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, part.a.tex); gl.uniform1i(PR.pts.u('uPart'), 0);
+    gl.uniform1f(PR.pts.u('uSize'), st.eSize * w / 512); gl.uniform1f(PR.pts.u('uLife'), st.eLife); gl.uniform1f(PR.pts.u('uTime'), simT); gl.uniform1i(PR.pts.u('uPW'), PW);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, PW * PW); gl.disable(gl.BLEND);
+  }
+  return t;
+}
+function renderTo(dst, mode, bg){
+  const emb = drawEmbers(dst ? dst.w : gl.drawingBufferWidth);
+  const pal = PALETTES[Object.keys(PALETTES)[st.pal]].map(hex3);
+  const a = st.lightA * Math.PI / 180;
+  pass(PR.render, dst, {uState: state.a, uVel: vel.a, uMode: {i: mode}, uBg: {i: bg}, uRamp: pal, uSmoke: hex3(st.smoke),
+    uFire: st.fire, uFireScale: st.fscale, uDens: st.dens, uShade: st.shade, uAmb: st.amb, uGlow: st.glow,
+    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uEmb: emb, uEmbB: st.eBright, uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed});
+}
+
+/* ---------- UI ---------- */
+const panel = $('panel');
+let secNo = 0;
+function section(en, jp, open = true){
+  const d = document.createElement('details'); d.open = open;
+  d.innerHTML = `<summary><span class="no">${String(++secNo).padStart(2, '0')}</span><span class="tt"><span class="en">${en}</span><span class="jp">${jp}</span></span></summary>`;
+  panel.appendChild(d); return d;
+}
+const fmt = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+const binders = [];
+function addParam(box, p){
+  const [id, label, , a, b, c] = p;
+  const row = document.createElement('div'); row.className = 'row';
+  const lab = document.createElement('label'); lab.textContent = label; lab.htmlFor = 'p_' + id; row.appendChild(lab);
+  let el;
+  if(a === 'sel'){
+    el = document.createElement('select'); b.forEach((t, i) => el.add(new Option(t, i)));
+    el.onchange = () => { st[id] = +el.value; changed(id); };
+    binders.push(() => { el.value = st[id]; });
+    row.appendChild(el); row.appendChild(document.createElement('span'));
+  } else if(a === 'color'){
+    el = document.createElement('input'); el.type = 'color';
+    el.oninput = () => { st[id] = el.value; changed(id); };
+    binders.push(() => { el.value = st[id]; });
+    row.appendChild(el); row.appendChild(document.createElement('span'));
+  } else {
+    el = document.createElement('input'); el.type = 'range'; el.min = a; el.max = b; el.step = c;
+    const out = document.createElement('output');
+    el.oninput = () => { st[id] = +el.value; out.textContent = fmt(st[id]); changed(id); };
+    binders.push(() => { el.value = st[id]; out.textContent = fmt(+st[id]); });
+    row.appendChild(el); row.appendChild(out);
+  }
+  el.id = 'p_' + id; box.appendChild(row);
+}
+// presets
+{
+  const d = section('Preset', 'プリセット');
+  const g = document.createElement('div'); g.className = 'presets'; d.appendChild(g);
+  for(const [id, name, en, vals] of PRESETS){
+    const b = document.createElement('button'); b.innerHTML = `<small></small><span></span>`;
+    b.querySelector('small').textContent = en; b.querySelector('span').textContent = name; b.dataset.id = id;
+    b.onclick = () => { st = Object.assign({}, DEF, vals, {seed: st.seed, fRes: st.fRes, count: st.count, every: st.every, oColor: st.oColor, oMV: st.oMV, oEmit: st.oEmit, oAlpha: st.oAlpha}); st.preset = id; bindAll(); resetSim(); save(); markPreset(); };
+    g.appendChild(b);
+  }
+  const n = document.createElement('p'); n.className = 'note'; n.textContent = 'プリセットを選んでから、下のスライダーで好みに調整してね。値を変えると最初からやり直されるよ。'; d.appendChild(n);
+}
+const markPreset = () => document.querySelectorAll('.presets button').forEach(b => b.classList.toggle('on', b.dataset.id === st.preset));
+for(const [key, en, jp] of SECTIONS){
+  const d = section(en, jp, key !== 'burn' && key !== 'ember');
+  for(const p of P) if(p[2] === key) addParam(d, p);
+  if(key === 'emit'){
+    const row = document.createElement('div'); row.className = 'btns';
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'ランダム（シード変更）';
+    b.onclick = () => { st.seed = Math.floor(Math.random() * 9999) + 1; resetSim(); save(); status('シード: ' + st.seed); };
+    row.appendChild(b); d.appendChild(row);
+  }
+  if(key === 'ember'){ const n = document.createElement('p'); n.className = 'note'; n.textContent = '火の粉は流体の流れに乗って飛ぶ粒だよ。量を0にするとオフ。発光だけの書き出しにも入るよ。'; d.appendChild(n); }
+  if(key === 'burn'){ const n = document.createElement('p'); n.className = 'note'; n.textContent = '燃料が着火温度を超えると燃えて、熱とすすを出すよ。膨張を上げると、燃えた瞬間に外へ押し広がる爆発になるよ。'; d.appendChild(n); }
+}
+// export
+{
+  const d = section('Export', '書き出し');
+  const ex = [
+    ['fRes', '1コマのサイズ', 'x', 'sel', ['128', '256', '512'], 1],
+    ['count', 'コマ数', 'x', 'sel', ['16（4×4）', '25（5×5）', '36（6×6）', '64（8×8）'], 2],
+    ['start', '開始（秒）', 'x', 0, 6, 0.05, 0],
+    ['every', '何フレームおきに撮るか', 'x', 1, 8, 1, 2],
+    ['mv', 'モーションベクターの強さ', 'x', 0.5, 20, 0.5, 4],
+  ];
+  const map = {fRes: [128, 256, 512], count: [16, 25, 36, 64]};
+  for(const p of ex){
+    addParam(d, p);
+    if(map[p[0]]){ const el = $('p_' + p[0]); const arr = map[p[0]]; el.onchange = () => { st[p[0]] = arr[+el.value]; save(); updDur(); }; binders.pop(); binders.push(() => { el.value = Math.max(0, arr.indexOf(st[p[0]])); }); }
+  }
+  const dur = document.createElement('p'); dur.className = 'note'; dur.id = 'dur'; d.appendChild(dur);
+  for(const [id, t] of [['oColor', 'カラー＋アルファ（ストレート）'], ['oEmit', '発光だけ（加算ブレンド用）'], ['oAlpha', 'アルファだけ（白黒）'], ['oMV', 'モーションベクター（フレーム補間用）']]){
+    const l = document.createElement('label'); l.className = 'check';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.onchange = () => { st[id] = c.checked; save(); };
+    binders.push(() => { c.checked = !!st[id]; });
+    l.appendChild(c); l.appendChild(document.createTextNode(t)); d.appendChild(l);
+  }
+  const bs = document.createElement('div'); bs.className = 'btns';
+  const b = document.createElement('button'); b.className = 'btn pri'; b.id = 'export'; b.textContent = 'スプライトシートを書き出す';
+  b.onclick = exportSheets; bs.appendChild(b); d.appendChild(bs);
+  const n = document.createElement('p'); n.className = 'note'; n.textContent = '書き出しのときは最初から同じ条件でシミュレーションし直すので、プレビューと同じ結果になるよ。UE5ではFlipbookとして読み込んで、Niagaraの SubUV に「行・列」を設定すると再生できるよ。モーションベクターは、Flipbookのフレーム間をなめらかにつなぐときに使うよ。'; d.appendChild(n);
+}
+function updDur(){
+  const total = st.count * st.every * FRAME_DT * st.speed;
+  $('dur').textContent = `撮影する範囲：${st.start.toFixed(2)}秒〜${(st.start + total).toFixed(2)}秒（シミュレーション時間）`;
+}
+function bindAll(){ binders.forEach(f => f()); updDur(); markPreset(); }
+const SIM_KEYS = new Set(P.filter(p => p[2] !== 'look').map(p => p[0]));
+let resetTimer = 0;
+function changed(id){
+  if(id === 'res'){ alloc(); }
+  if(SIM_KEYS.has(id)){ clearTimeout(resetTimer); resetTimer = setTimeout(resetSim, 120); }
+  st.preset = null; markPreset(); updDur(); save();
+}
+
+/* ---------- loop ---------- */
+let playing = true, viewMode = 0, bgMode = 1, acc = 0, last = performance.now();
+function draw(){ renderTo(null, viewMode, bgMode); $('time').textContent = (frameNo * FRAME_DT * st.speed).toFixed(2) + ' s'; }
+function loop(now){
+  const el = Math.min(0.1, (now - last) / 1000); last = now;
+  if(playing && !exporting){
+    acc += el; let n = 0;
+    while(acc >= FRAME_DT && n < 2){ stepSim(); acc -= FRAME_DT; n++; }
+    if(acc > FRAME_DT) acc = 0;
+    if(frameNo * FRAME_DT * st.speed > 8 && st.mode === 1) resetSim();
+  }
+  if(!exporting) draw();
+  requestAnimationFrame(loop);
+}
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '一時停止' : '再生'; showFlip(false); };
+$('reset').onclick = () => { resetSim(); showFlip(false); };
+$('step').onclick = () => { playing = false; $('play').textContent = '再生'; stepSim(); draw(); showFlip(false); };
+const segs = (id, fn) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => { $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); fn(+b.dataset.v); });
+segs('segView', v => { viewMode = v; showFlip(false); });
+segs('segBg', v => { bgMode = v; });
+
+/* ---------- export ---------- */
+let exporting = false, flipFrames = null, flipTimer = 0;
+function readTarget(t){
+  const px = new Uint8Array(t.w * t.h * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px;
+}
+let downloads = null;
+if(window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+async function deliver(blob, filename){
+  if(downloads){
+    try { await downloads.save({filename, data: blob}); return true; }
+    catch(e){ if(e && e.code === 'declined'){ status('保存をキャンセルしました'); return false; } }
+  }
+  if(!(window.claude && typeof window.claude.use === 'function')){
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), {href: url, download: filename});
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); return true;
+  }
+  status('この画面では保存できませんでした'); return false;
+}
+async function exportSheets(){
+  const outs = [['oColor', 0, 'color'], ['oEmit', 3, 'emissive'], ['oAlpha', 2, 'alpha'], ['oMV', 4, 'motion']].filter(o => st[o[0]]);
+  if(!outs.length){ status('書き出す種類を1つ以上選んでね'); return; }
+  exporting = true; $('export').disabled = true;
+  try {
+    const F = st.fRes, cnt = st.count, cols = Math.round(Math.sqrt(cnt)), W = cols * F;
+    const sheets = outs.map(() => new Uint8Array(W * W * 4));
+    const frameT = target(F, F, gl.RGBA8, gl.UNSIGNED_BYTE);
+    flipFrames = [];
+    resetSim();
+    const startFrame = Math.round(st.start / (FRAME_DT * st.speed));
+    for(let i = 0; i < startFrame; i++) stepSim();
+    for(let k = 0; k < cnt; k++){
+      if(k > 0) for(let i = 0; i < st.every; i++) stepSim();
+      const col = k % cols, row = Math.floor(k / cols);
+      outs.forEach((o, si) => {
+        renderTo(frameT, o[1], -1);
+        const px = readTarget(frameT), sh = sheets[si];
+        for(let y = 0; y < F; y++){
+          const src = (F - 1 - y) * F * 4, dst = ((row * F + y) * W + col * F) * 4;
+          sh.set(px.subarray(src, src + F * 4), dst);
+        }
+        if(si === 0){ const img = new ImageData(F, F); for(let y = 0; y < F; y++) img.data.set(px.subarray((F - 1 - y) * F * 4, (F - y) * F * 4), y * F * 4); flipFrames.push(img); }
+      });
+      if(k % 4 === 0){ status(`シミュレーション中… ${k + 1} / ${cnt}`); await new Promise(r => setTimeout(r, 0)); }
+    }
+    frameT.free();
+    const base = `NoctaviaFluid_${st.preset || 'custom'}_${cols}x${cols}_${W}`;
+    for(let si = 0; si < outs.length; si++){
+      status('PNGを作成中… ' + outs[si][2]);
+      const blob = await encodePNG(W, W, sheets[si]);
+      if(!(await deliver(blob, `${base}_${outs[si][2]}.png`))) break;
+    }
+    status(`書き出し完了：${cols}×${cols}（${cnt}コマ）、${W}×${W}px`);
+    $('flipBtn').disabled = false;
+  } catch(e){ console.error(e); status('書き出しに失敗しました: ' + e.message); }
+  finally { exporting = false; $('export').disabled = false; resetSim(); }
+}
+function showFlip(on){
+  clearInterval(flipTimer);
+  $('flip').style.display = on ? 'block' : 'none'; $('view').style.display = on ? 'none' : 'block';
+  $('flipBtn').textContent = on ? 'シミュレーションに戻る' : '書き出し結果を再生';
+  if(!on || !flipFrames || !flipFrames.length) return;
+  const fc = $('flip'), F = flipFrames[0].width; fc.width = F; fc.height = F;
+  const ctx = fc.getContext('2d'); let i = 0;
+  const tmp = document.createElement('canvas'); tmp.width = F; tmp.height = F; const tctx = tmp.getContext('2d');
+  flipTimer = setInterval(() => {
+    ctx.fillStyle = '#1c1a22'; ctx.fillRect(0, 0, F, F);
+    tctx.putImageData(flipFrames[i], 0, 0); ctx.drawImage(tmp, 0, 0);
+    i = (i + 1) % flipFrames.length;
+  }, 1000 / 20);
+}
+$('flipBtn').onclick = () => showFlip($('flip').style.display !== 'block');
+
+bindAll(); resetSim();
+requestAnimationFrame(loop);
+window.__fluid = {st: () => st, stepSim, resetSim, draw, setPreset: id => document.querySelector(`.presets button[data-id="${id}"]`).click(), exportSheets};
+}
+</script>
+</body>
+</html>
