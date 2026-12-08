@@ -101,9 +101,12 @@ h3::after{content:"";flex:1;height:1px;background:var(--line)}
 <section class="stage">
   <div class="bar">
     <span class="grp"><span class="lbl">View</span><div class="seg" id="segView">
-      <button data-v="0" class="on">カラー</button><button data-v="2">アルファ</button><button data-v="3">発光だけ</button><button data-v="4">モーションベクター</button></div></span>
+      <button data-v="0" class="on">カラー</button><button data-v="2">アルファ</button><button data-v="3">発光だけ</button><button data-v="4">モーションベクター</button><button data-v="5">6方向A</button><button data-v="6">6方向B</button></div></span>
     <span class="grp"><span class="lbl">Back</span><div class="seg" id="segBg">
       <button data-v="1" class="on">チェック</button><button data-v="0">黒</button><button data-v="2">グレー</button></div></span>
+    <span class="grp"><span class="lbl">Mouse</span><div class="seg" id="segMouse">
+      <button data-v="0" class="on">なし</button><button data-v="1">風</button><button data-v="2">燃料</button><button data-v="3">煙</button></div></span>
+    <span class="grp" style="margin-left:auto"><span class="lbl">Edit</span><div class="seg"><button id="undo" title="Ctrl+Z">元に戻す</button><button id="redo" title="Ctrl+Shift+Z">やり直す</button></div></span>
   </div>
   <div class="view"><div class="frame"><i></i>
     <canvas id="view" width="640" height="640" aria-label="シミュレーションのプレビュー"></canvas>
@@ -136,6 +139,15 @@ float vnoise(vec3 x){
              mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 float fbm3(vec3 x){ float s = 0.0, a = 0.5; for(int i = 0; i < 4; i++){ s += a * vnoise(x); x = x * 2.03 + 7.1; a *= 0.5; } return s; }
+uniform sampler2D uObs;
+float solid(vec2 uv){ return texture(uObs, uv).r; }
+uniform sampler2D uImg; uniform vec4 uImgRect; uniform float uImgAlpha;
+float imgMask(vec2 uv){
+  vec2 q = (uv - uImgRect.xy) / uImgRect.zw + 0.5;
+  if(q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 0.0;
+  vec4 c = texture(uImg, vec2(q.x, 1.0 - q.y));
+  return uImgAlpha > 0.5 ? c.a : dot(c.rgb, vec3(0.3, 0.59, 0.11));
+}
 float edgeFade(vec2 uv){ vec2 e = min(uv, 1.0 - uv); return smoothstep(0.0, 3.0 * uTexel.x, min(e.x, e.y)); }
 </script>
 <script id="fs-advect" type="x-shader/x-fragment">
@@ -143,7 +155,7 @@ uniform sampler2D uVel, uSrc; uniform float uDt; uniform vec4 uKeep;
 void main(){
   vec2 v = texture(uVel, vUv).xy;
   vec2 p = vUv - uDt * v;
-  o = texture(uSrc, p) * uKeep * edgeFade(vUv);
+  o = texture(uSrc, p) * uKeep * edgeFade(vUv) * (1.0 - solid(vUv));
 }
 </script>
 <script id="fs-mc" type="x-shader/x-fragment">
@@ -156,7 +168,7 @@ void main(){
   vec4 a = texelFetch(uSrc, i0, 0), b = texelFetch(uSrc, i0 + ivec2(1, 0), 0), c = texelFetch(uSrc, i0 + ivec2(0, 1), 0), d = texelFetch(uSrc, i0 + ivec2(1, 1), 0);
   vec4 mn = min(min(a, b), min(c, d)), mx = max(max(a, b), max(c, d));
   vec4 r = texture(uHat, vUv) + 0.5 * (texture(uSrc, vUv) - texture(uBar, vUv));
-  o = clamp(r, mn, mx) * uKeep * edgeFade(vUv);
+  o = clamp(r, mn, mx) * uKeep * edgeFade(vUv) * (1.0 - solid(vUv));
 }
 </script>
 <script id="fs-pupd" type="x-shader/x-fragment">
@@ -169,27 +181,29 @@ void main(){
     if(uOn > 0.5 && hash(vec3(id * 0.0137, uTime * 7.13, uSeed)) < uRate * uDt){
       float h1 = hash(vec3(id, uTime, 1.7)), h2 = hash(vec3(id, uTime, 3.1)), h3 = hash(vec3(id, uTime, 5.3));
       vec2 off = uShape > 0.5 && uShape < 1.5 || uShape > 2.5 ? vec2((h1 - 0.5) * 2.0 * uRad, (h2 - 0.2) * 0.06) : (vec2(h1, h2) - 0.5) * 1.6 * uRad;
-      p = vec4(uPos + off, uLife * (0.4 + 0.8 * h3), hash(vec3(id, 2.2, uSeed)));
+      vec2 np = uPos + off;
+      if(uShape > 3.5) np = uImgRect.xy + (vec2(h1, h2) - 0.5) * uImgRect.zw;
+      if(uShape < 3.5 || imgMask(np) > 0.4) p = vec4(np, uLife * (0.4 + 0.8 * h3), hash(vec3(id, 2.2, uSeed)));
     }
   } else {
     vec2 v = texture(uVel, p.xy).xy * uFollow + vec2(0.0, uRise);
     vec3 q = vec3(p.xy * 14.0, uTime * 1.5 + p.w * 10.0);
     vec2 j = vec2(vnoise(q) - 0.5, vnoise(q + 5.7) - 0.5) * uJit;
     p.xy += (v + j) * uDt; p.z -= uDt;
-    if(p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) p.z = 0.0;
+    if(p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || solid(p.xy) > 0.5) p.z = 0.0;
   }
   o = p;
 }
 </script>
 <script id="vs-pts" type="x-shader/x-vertex">#version 300 es
-uniform sampler2D uPart; uniform float uSize, uLife, uTime; uniform int uPW;
+uniform sampler2D uPart; uniform float uSize, uLife, uTime; uniform int uPW; uniform vec4 uView;
 out float vA;
 void main(){
   ivec2 ij = ivec2(gl_VertexID % uPW, gl_VertexID / uPW); vec4 p = texelFetch(uPart, ij, 0);
   if(p.z <= 0.0){ gl_Position = vec4(3.0, 3.0, 0.0, 1.0); gl_PointSize = 1.0; vA = 0.0; return; }
   float lf = clamp(p.z / uLife, 0.0, 1.0);
-  gl_Position = vec4(p.xy * 2.0 - 1.0, 0.0, 1.0);
-  gl_PointSize = max(1.0, uSize * (0.35 + 1.1 * fract(p.w * 7.31)) * (0.4 + 0.6 * lf));
+  gl_Position = vec4((p.xy - uView.xy) / uView.zw * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = max(1.0, uSize / uView.z * (0.35 + 1.1 * fract(p.w * 7.31)) * (0.4 + 0.6 * lf));
   vA = smoothstep(0.0, 0.35, lf) * (0.65 + 0.35 * sin(uTime * 23.0 + p.w * 61.0));
 }
 </script>
@@ -197,6 +211,20 @@ void main(){
 precision highp float;
 in float vA; out vec4 o;
 void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = (1.0 - smoothstep(0.0, 1.0, d)); a = a * a * vA; o = vec4(a, a, a, a); }
+</script>
+<script id="fs-obs" type="x-shader/x-fragment">
+uniform float uType, uY, uRad2, uUseImg; uniform vec2 uC;
+void main(){
+  float m = 0.0;
+  if(uType > 0.5 && uType < 1.5) m = step(vUv.y, uY);
+  else if(uType > 1.5 && uType < 2.5) m = step(length(vUv - uC), uRad2);
+  else if(uType > 2.5) m = step(0.5, imgMask(vUv));
+  o = vec4(m, 0, 0, 1);
+}
+</script>
+<script id="fs-splat" type="x-shader/x-fragment">
+uniform sampler2D uSrc; uniform vec2 uAt; uniform vec4 uAdd; uniform float uR;
+void main(){ float g = exp(-dot(vUv - uAt, vUv - uAt) / (uR * uR)); o = texture(uSrc, vUv) + uAdd * g; }
 </script>
 <script id="fs-react" type="x-shader/x-fragment">
 // state: r smoke, g temperature, b fuel, a burn (this step)
@@ -215,6 +243,7 @@ float shapeMask(vec2 uv){
   vec2 d = uv - uPos;
   if(uShape < 0.5) return 1.0 - smoothstep(uRad * 0.6, uRad, length(d));
   if(uShape < 1.5) return (1.0 - smoothstep(uRad * 0.85, uRad, abs(d.x))) * (1.0 - smoothstep(0.012, 0.03, abs(d.y)));
+  if(uShape > 3.5) return imgMask(uv);
   if(uShape > 2.5){
     float spots = 0.35 + 0.65 * smoothstep(0.35, 0.65, fbm3(vec3(uv.x * 26.0, uv.y * 8.0, uTime * 0.7 + uSeed)));
     return (1.0 - smoothstep(uRad * 0.8, uRad, abs(d.x))) * (1.0 - smoothstep(0.0, 0.05, abs(d.y + 0.01))) * spots * 1.6;
@@ -239,10 +268,11 @@ void main(){
   vec2 v = texture(uVel, vUv).xy;
   vec2 d = vUv - uPos;
   float m;
-  if(uShape < 0.5) m = 1.0 - smoothstep(uRad * 0.6, uRad * 1.1, length(d));
+  if(uShape > 3.5) m = imgMask(vUv);
+  else if(uShape < 0.5) m = 1.0 - smoothstep(uRad * 0.6, uRad * 1.1, length(d));
   else if(uShape < 1.5 || uShape > 2.5) m = (1.0 - smoothstep(uRad * 0.85, uRad, abs(d.x))) * (1.0 - smoothstep(0.015, 0.05, abs(d.y)));
   else m = 1.0 - smoothstep(0.01, 0.035, abs(length(d) - uRad));
-  vec2 out_ = (uShape > 0.5 && uShape < 1.5) || uShape > 2.5 ? vec2(sign(d.x) * smoothstep(0.0, uRad, abs(d.x)), 0.0) : normalize(d + 1e-5);
+  vec2 out_ = uShape > 3.5 ? vec2(0.0) : (uShape > 0.5 && uShape < 1.5) || uShape > 2.5 ? vec2(sign(d.x) * smoothstep(0.0, uRad, abs(d.x)), 0.0) : normalize(d + 1e-5);
   float jitter = fbm3(vec3(vUv * 10.0, uTime * 3.0 + uSeed * 2.0)) * 2.0 - 1.0;
   vec2 target = vec2(0.0, uUp) + out_ * uOut * (0.8 + 0.4 * jitter);
   o = vec4(mix(v, target, m * uOn * 0.6), 0.0, 1.0);
@@ -279,8 +309,9 @@ void main(){
 <script id="fs-div" type="x-shader/x-fragment">
 uniform sampler2D uVel, uState; uniform float uExpand;
 void main(){
-  float L = texture(uVel, vUv - vec2(uTexel.x, 0)).x, R = texture(uVel, vUv + vec2(uTexel.x, 0)).x;
-  float B = texture(uVel, vUv - vec2(0, uTexel.y)).y, T = texture(uVel, vUv + vec2(0, uTexel.y)).y;
+  vec2 dx = vec2(uTexel.x, 0), dy = vec2(0, uTexel.y);
+  float L = texture(uVel, vUv - dx).x * (1.0 - solid(vUv - dx)), R = texture(uVel, vUv + dx).x * (1.0 - solid(vUv + dx));
+  float B = texture(uVel, vUv - dy).y * (1.0 - solid(vUv - dy)), T = texture(uVel, vUv + dy).y * (1.0 - solid(vUv + dy));
   float burn = texture(uState, vUv).a;
   o = vec4(0.5 * (R - L + T - B) - burn * uExpand * 0.02, 0, 0, 1);
 }
@@ -288,17 +319,21 @@ void main(){
 <script id="fs-jacobi" type="x-shader/x-fragment">
 uniform sampler2D uP, uDiv;
 void main(){
-  float L = texture(uP, vUv - vec2(uTexel.x, 0)).x, R = texture(uP, vUv + vec2(uTexel.x, 0)).x;
-  float B = texture(uP, vUv - vec2(0, uTexel.y)).x, T = texture(uP, vUv + vec2(0, uTexel.y)).x;
+  vec2 dx = vec2(uTexel.x, 0), dy = vec2(0, uTexel.y);
+  float C = texture(uP, vUv).x;
+  float L = mix(texture(uP, vUv - dx).x, C, solid(vUv - dx)), R = mix(texture(uP, vUv + dx).x, C, solid(vUv + dx));
+  float B = mix(texture(uP, vUv - dy).x, C, solid(vUv - dy)), T = mix(texture(uP, vUv + dy).x, C, solid(vUv + dy));
   o = vec4((L + R + B + T - texture(uDiv, vUv).x) * 0.25, 0, 0, 1);
 }
 </script>
 <script id="fs-grad" type="x-shader/x-fragment">
 uniform sampler2D uVel, uP;
 void main(){
-  float L = texture(uP, vUv - vec2(uTexel.x, 0)).x, R = texture(uP, vUv + vec2(uTexel.x, 0)).x;
-  float B = texture(uP, vUv - vec2(0, uTexel.y)).x, T = texture(uP, vUv + vec2(0, uTexel.y)).x;
-  o = vec4(texture(uVel, vUv).xy - 0.5 * vec2(R - L, T - B), 0, 1);
+  vec2 dx = vec2(uTexel.x, 0), dy = vec2(0, uTexel.y);
+  float C = texture(uP, vUv).x;
+  float L = mix(texture(uP, vUv - dx).x, C, solid(vUv - dx)), R = mix(texture(uP, vUv + dx).x, C, solid(vUv + dx));
+  float B = mix(texture(uP, vUv - dy).x, C, solid(vUv - dy)), T = mix(texture(uP, vUv + dy).x, C, solid(vUv + dy));
+  o = vec4((texture(uVel, vUv).xy - 0.5 * vec2(R - L, T - B)) * (1.0 - solid(vUv)), 0, 1);
 }
 </script>
 <script id="fs-scale" type="x-shader/x-fragment">
@@ -312,33 +347,36 @@ uniform float uSharp, uDetail, uDFreq, uTime, uEmbB, uTongue, uTFreq, uLick, uSr
 uniform vec3 uRamp[4]; uniform vec3 uSmoke;
 uniform float uFire, uFireScale, uDens, uShade, uAmb, uGlow, uMV, uVelK;
 uniform vec2 uLight;
+uniform vec4 uView; uniform int uShowObs, uSixPack;
 vec3 ramp(float t){
   t = clamp(t, 0.0, 1.0) * 3.0;
   return t < 1.0 ? mix(uRamp[0], uRamp[1], t) : t < 2.0 ? mix(uRamp[1], uRamp[2], t - 1.0) : mix(uRamp[2], uRamp[3], t - 2.0);
 }
+float march(vec2 U, vec2 d){
+  float acc = 0.0; float jt = hash(vec3(gl_FragCoord.xy, 3.0));
+  for(int i = 1; i <= 22; i++){ acc += max(texture(uState, U + d * (float(i) - jt) / 22.0).r, 0.0); }
+  return exp(-acc * (14.0 / 22.0) * uDens * 0.09);
+}
 void main(){
+  vec2 U = uView.xy + vUv * uView.zw;
   // licking: shift where we read the fire from, with noise stretched upward
-  vec3 lq = vec3(vUv.x * uTFreq * 0.5, vUv.y * uTFreq * 0.12 - uTime * 1.6, uTime * 0.7);
+  vec3 lq = vec3(U.x * uTFreq * 0.5, U.y * uTFreq * 0.12 - uTime * 1.6, uTime * 0.7);
   vec2 lick = vec2(fbm3(lq) - 0.5, (fbm3(lq + 9.1) - 0.5) * 0.4) * uLick * 0.08;
-  vec4 s = texture(uState, vUv);
-  vec4 sf = texture(uState, vUv + lick);
+  vec4 s = texture(uState, U);
+  vec4 sf = texture(uState, U + lick);
   float sm = max(s.r, 0.0), tp = max(sf.g, 0.0);
   float aS = 1.0 - exp(-sm * uDens);
   // self shadowing: march toward the light through the smoke
-  float acc = 0.0;
-  float jt = hash(vec3(gl_FragCoord.xy, 3.0));
-  for(int i = 1; i <= 22; i++){ acc += max(texture(uState, vUv + uLight * (float(i) - jt) / 22.0).r, 0.0); }
-  acc *= 14.0 / 22.0;
-  float trans = exp(-acc * uDens * 0.09);
+  float trans = march(U, uLight);
   float lit = mix(1.0, uAmb + (1.0 - uAmb) * trans, uShade);
   // visible flame = burning fuel (thins toward the tip like a real flame) or plain temperature
   float burning = max(sf.b, 0.0) * smoothstep(uIgn, uIgn + 0.08, tp) * 1.6;
   float tf = mix(tp, burning, uSrcMix) * uFireScale;
   // fine flicker: small rising noise breaks the flame into thin tongues
-  float dn = fbm3(vec3(vUv * uDFreq + vec2(0.0, -uTime * 2.2), uTime * 1.3)) * 2.0 - 0.9;
+  float dn = fbm3(vec3(U * uDFreq + vec2(0.0, -uTime * 2.2), uTime * 1.3)) * 2.0 - 0.9;
   tf *= 1.0 + dn * uDetail * smoothstep(0.02, 0.4, tf);
   // flame tongues: the threshold wobbles with tall thin noise, so the top edge breaks into points
-  float tn = fbm3(vec3(vUv.x * uTFreq, vUv.y * uTFreq * 0.22 - uTime * 3.0, uTime * 0.9 + 4.0));
+  float tn = fbm3(vec3(U.x * uTFreq, U.y * uTFreq * 0.22 - uTime * 3.0, uTime * 0.9 + 4.0));
   float th = 0.17 + (tn - 0.45) * uTongue * 0.5 * smoothstep(0.0, 0.5, 1.0 - tf);
   float w = mix(0.16, 0.012, uSharp);
   float edge = smoothstep(th - w, th + w, tf);
@@ -350,7 +388,18 @@ void main(){
   vec3 prem = smokeCol * aS + em;
   float a = clamp(aS + dot(em, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
   vec4 col;
-  if(uMode == 4){ vec2 v = texture(uVel, vUv).xy * uMV; col = vec4(clamp(v * 0.5 + 0.5, 0.0, 1.0), 0.0, 1.0); }
+  if(uMode == 5 || uMode == 6){
+    // six-way lightmaps (in-plane directions are marched; front/back are estimated from density)
+    float Rt = march(U, vec2(0.2, 0.0)), Lf = march(U, vec2(-0.2, 0.0)), Tp = march(U, vec2(0.0, 0.2)), Bt = march(U, vec2(0.0, -0.2));
+    float Bk = exp(-sm * uDens * 0.35);
+    float Fr = mix(0.65, 1.0, (Rt + Lf + Tp + Bt) * 0.25);
+    float eA = clamp(dot(em, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
+    float cov = smoothstep(0.0, 0.004, aS + eA);
+    Rt *= cov; Lf *= cov; Tp *= cov; Bt *= cov; Bk *= cov; Fr *= cov;
+    if(uSixPack == 0) col = uMode == 5 ? vec4(Rt, Tp, Bk, aS) : vec4(Lf, Bt, Fr, eA);
+    else col = uMode == 5 ? vec4(Rt, Lf, Tp, aS) : vec4(Bt, Bk, Fr, eA);
+  }
+  else if(uMode == 4){ vec2 v = texture(uVel, U).xy * uMV; col = vec4(clamp(v * 0.5 + 0.5, 0.0, 1.0), 0.0, 1.0); }
   else if(uMode == 2) col = vec4(vec3(a), 1.0);
   else if(uMode == 3) col = vec4(min(em, vec3(1.0)), 1.0);
   else if(uMode == 1) col = vec4(min(prem, vec3(1.0)), 1.0);
@@ -359,6 +408,7 @@ void main(){
     vec3 bg = uBg == 0 ? vec3(0.0) : uBg == 2 ? vec3(0.32) : mix(vec3(0.16), vec3(0.24), mod(floor(gl_FragCoord.x / 16.0) + floor(gl_FragCoord.y / 16.0), 2.0));
     col = vec4(mix(bg, col.rgb, col.a), 1.0);
   }
+  if(uShowObs == 1){ float ob = texture(uObs, U).r; col.rgb = mix(col.rgb, vec3(0.28, 0.25, 0.34), ob * 0.85); }
   o = col;
 }
 </script>
@@ -398,11 +448,11 @@ const PALETTES = {
   'ノクターヴィア': ['#000000', '#3b0a6e', '#b98cff', '#ffe9ff'],
 };
 const SECTIONS = [
-  ['emit', 'Emitter', '発生源'], ['sim', 'Simulation', 'シミュレーション'], ['burn', 'Combustion', '燃焼'], ['look', 'Look', '見た目'], ['ember', 'Embers', '火の粉']
+  ['emit', 'Emitter', '発生源'], ['sim', 'Simulation', 'シミュレーション'], ['burn', 'Combustion', '燃焼'], ['look', 'Look', '見た目'], ['ember', 'Embers', '火の粉'], ['move', 'Motion', '発生源の移動'], ['img', 'Image', '画像'], ['obs', 'Obstacle', '障害物']
 ];
 const P = [
   // id, label, section, min, max, step, default
-  ['shape', '形', 'emit', 'sel', ['円', '横線', 'リング', '燃える床（薪）'], 0],
+  ['shape', '形', 'emit', 'sel', ['円', '横線', 'リング', '燃える床（薪）', '画像（読み込んだ形）'], 0],
   ['mode', '出し方', 'emit', 'sel', ['出し続ける', 'バースト（一瞬）'], 0],
   ['ex', '位置 X', 'emit', 0, 1, 0.01, 0.5],
   ['ey', '位置 Y', 'emit', 0, 1, 0.01, 0.12],
@@ -415,6 +465,21 @@ const P = [
   ['rSmoke', '煙の量', 'emit', 0, 10, 0.05, 0.4],
   ['rTemp', '熱', 'emit', 0, 10, 0.05, 1.6],
   ['rFuel', '燃料', 'emit', 0, 20, 0.1, 3],
+  ['envA', '出始めの強さ', 'emit', 0, 2, 0.01, 1],
+  ['envB', '終わりの強さ', 'emit', 0, 2, 0.01, 1],
+  ['envT', '強さが変わる時間（秒）', 'emit', 0, 6, 0.05, 0],
+  ['mvX', '移動（横の速さ）', 'move', -0.6, 0.6, 0.005, 0],
+  ['mvY', '移動（縦の速さ）', 'move', -0.6, 0.6, 0.005, 0],
+  ['orbR', '円を描く半径', 'move', 0, 0.4, 0.005, 0],
+  ['orbS', '円を描く速さ（周/秒）', 'move', -2, 2, 0.01, 0.5],
+  ['obsT', '障害物', 'obs', 'sel', ['なし', '地面', '球', '画像'], 0],
+  ['obsY', '地面の高さ', 'obs', 0, 0.6, 0.005, 0.05],
+  ['obsX', '球の位置 X', 'obs', 0, 1, 0.01, 0.5],
+  ['obsYc', '球の位置 Y', 'obs', 0, 1, 0.01, 0.5],
+  ['obsR', '球の半径', 'obs', 0.02, 0.4, 0.005, 0.12],
+  ['imX', '画像の位置 X', 'img', 0, 1, 0.01, 0.5],
+  ['imY', '画像の位置 Y', 'img', 0, 1, 0.01, 0.4],
+  ['imS', '画像の大きさ', 'img', 0.1, 1, 0.01, 0.6],
   ['res', '解像度', 'sim', 'sel', ['128', '192', '256', '384', '512'], 2],
   ['mc', '高精度の移流（くっきり）', 'sim', 'sel', ['オフ', 'オン'], 1],
   ['speed', '時間の速さ', 'sim', 0.25, 2, 0.05, 1],
@@ -458,7 +523,8 @@ const P = [
   ['eBright', '明るさ', 'ember', 0, 4, 0.05, 1.6],
 ];
 const DEF = Object.fromEntries(P.map(p => [p[0], p[p.length - 1]]));
-Object.assign(DEF, {eAmt: 0.4,
+Object.assign(DEF, {sixPack: 0, oSix: false, oLoop: false, loopF: 0.3, oCrop: false, cropPad: 0.04, vidSec: 4, vidBg: 0, mouse: 0,
+  eAmt: 0.4,
   seed: 1, fRes: 256, count: 36, start: 1, every: 2, oColor: true, oMV: false, oEmit: false, oAlpha: false, mv: 4});
 
 const PRESETS = [
@@ -470,7 +536,7 @@ const PRESETS = [
   ['dust', '土煙', 'ground dust', {fsrc: 0, start: 0, shape: 1, mode: 1, ex: 0.5, ey: 0.07, rad: 0.3, burstT: 0.25, up: 0.25, out: 0.7, enoise: 0.8, rSmoke: 9, rTemp: 0.4, rFuel: 0, buoy: 0.35, weight: 0.4, vort: 3, turb: 1.3, nsize: 9, keepS: 0.8, cool: 0.6, keepV: 0.88, fire: 0, dens: 5, smoke: '#a08b6e', shade: 0.85, amb: 0.35, glow: 0}],
   ['torch', 'トーチ（噴射）', 'blowtorch', {fsrc: 0, shape: 0, mode: 0, ex: 0.5, ey: 0.08, rad: 0.035, up: 1.1, out: 0, enoise: 0.4, rSmoke: 0.1, rTemp: 4, rFuel: 6, buoy: 0.6, vort: 1.5, turb: 0.6, nsize: 8, cool: 2, burnR: 6, heat: 1.2, soot: 0.2, expand: 0.2, pal: 1, fire: 1.8, dens: 3, glow: 0.6}],
 ];
-let st = Object.assign({}, DEF);
+let st = Object.assign({}, DEF); let lastSnap = null;
 try { const sv = JSON.parse(localStorage.getItem('noctavia-fluid') || 'null'); if(sv) Object.assign(st, sv); } catch(e){}
 const save = () => { try { localStorage.setItem('noctavia-fluid', JSON.stringify(st)); } catch(e){} };
 
@@ -494,7 +560,7 @@ function prog(id, vsId){
 let PR;
 try {
   PR = {};
-  for(const n of ['advect', 'mc', 'pupd', 'react', 'emit', 'emitvel', 'curl', 'force', 'div', 'jacobi', 'grad', 'scale', 'render']) PR[n] = prog('fs-' + n);
+  for(const n of ['advect', 'mc', 'pupd', 'obs', 'splat', 'react', 'emit', 'emitvel', 'curl', 'force', 'div', 'jacobi', 'grad', 'scale', 'render']) PR[n] = prog('fs-' + n);
   PR.pts = prog('fs-pts', 'vs-pts');
 } catch(e){ status('シェーダーのエラー: ' + e.message); throw e; }
 gl.bindVertexArray(gl.createVertexArray());
@@ -520,6 +586,17 @@ function alloc(){
   if(N){ vel.free(); state.free(); pres.free(); div.free(); curl.free(); tmpA.free(); tmpB.free(); }
   N = n; vel = dbl(N, N); state = dbl(N, N); pres = dbl(N, N); div = target(N, N); curl = target(N, N); tmpA = target(N, N); tmpB = target(N, N);
 }
+let obsT = null;
+const imgTex = gl.createTexture();
+let imgInfo = {w: 1, h: 1, alpha: 0, ok: false};
+gl.bindTexture(gl.TEXTURE_2D, imgTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+const IMG = {tex: imgTex};
+function imgRect(){ const asp = imgInfo.w / imgInfo.h; const s0 = st.imS; return asp >= 1 ? [st.imX, st.imY, s0, s0 / asp] : [st.imX, st.imY, s0 * asp, s0]; }
+function buildObs(){
+  if(!obsT || obsT.w !== N){ if(obsT) obsT.free(); obsT = target(N, N, gl.RGBA8, gl.UNSIGNED_BYTE); }
+  pass(PR.obs, obsT, {uType: st.obsT === 3 && !imgInfo.ok ? 0 : st.obsT, uY: st.obsY, uC: [st.obsX, st.obsYc], uRad2: st.obsR, uImg: IMG, uImgRect: imgRect(), uImgAlpha: imgInfo.alpha});
+}
 const embT = {};
 function embTarget(w){ if(!embT[w]) embT[w] = target(w, w, gl.RGBA8, gl.UNSIGNED_BYTE); return embT[w]; }
 function pass(p, dst, uni){
@@ -535,6 +612,8 @@ function pass(p, dst, uni){
     else if(typeof v === 'object' && v.i !== undefined) gl.uniform1i(loc, v.i);
     else gl.uniform1f(loc, v);
   }
+  if(obsT && p !== PR.obs){ const l = p.u('uObs'); if(l !== null){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, obsT.tex); gl.uniform1i(l, unit++); } }
+  if(!('uImg' in uni)){ const l = p.u('uImg'); if(l !== null){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, imgTex); gl.uniform1i(l, unit++); gl.uniform4fv(p.u('uImgRect'), imgRect()); gl.uniform1f(p.u('uImgAlpha'), imgInfo.alpha); } }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -544,7 +623,7 @@ let simT = 0, frameNo = 0;
 function resetSim(){
   alloc();
   for(const t of [vel.a, vel.b, state.a, state.b, pres.a, pres.b, div, curl, part.a, part.b]){ gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
-  simT = 0; frameNo = 0;
+  simT = 0; frameNo = 0; buildObs();
 }
 const FRAME_DT = 1 / 30;
 function advect(f, velTex, dt, keep){
@@ -553,17 +632,32 @@ function advect(f, velTex, dt, keep){
   pass(PR.advect, tmpB, {uVel: velTex, uSrc: tmpA, uDt: -dt, uKeep: [1, 1, 1, 1]});
   pass(PR.mc, f.b, {uVel: velTex, uSrc: f.a, uHat: tmpA, uBar: tmpB, uDt: dt, uN: N, uKeep: keep}); f.swap();
 }
+let splats = [];
+function applySplats(){
+  for(const sp of splats){
+    if(sp.kind === 0) { pass(PR.splat, vel.b, {uSrc: vel.a, uAt: sp.at, uAdd: [sp.dx, sp.dy, 0, 0], uR: 0.04}); vel.swap(); }
+    else { const add = sp.kind === 1 ? [0, 1.5, 3, 0] : [2.5, 0.3, 0, 0]; pass(PR.splat, state.b, {uSrc: state.a, uAt: sp.at, uAdd: add, uR: 0.035}); state.swap(); }
+  }
+  splats = [];
+}
+function emitPos(t){
+  const a = t * st.orbS * Math.PI * 2;
+  return [st.ex + st.mvX * t + st.orbR * Math.cos(a), st.ey + st.mvY * t + st.orbR * Math.sin(a)];
+}
+function envMul(t){ return st.envT > 0 ? st.envA + (st.envB - st.envA) * Math.min(t / st.envT, 1) : 1; }
 function stepSim(){
   const dt = FRAME_DT * st.speed / 2;
   for(let sub = 0; sub < 2; sub++){
-    const on = st.mode === 1 ? (simT < st.burstT ? 1 : 0) : 1;
+    const on = (st.mode === 1 ? (simT < st.burstT ? 1 : 0) : 1) * envMul(simT);
+    const ep = emitPos(simT);
     const kS = Math.pow(st.keepS, dt), kV = Math.pow(st.keepV, dt), kT = Math.exp(-st.cool * dt);
     pass(PR.advect, vel.b, {uVel: vel.a, uSrc: vel.a, uDt: dt, uKeep: [kV, kV, 1, 1]}); vel.swap();
     advect(state, vel.a, dt, [kS, kT, 0.995, 0]);
-    const emitU = {uPuff: st.puff, uState: state.a, uDt: dt, uTime: simT, uSeed: st.seed * 13.7, uShape: st.shape, uRad: st.rad, uNoise: st.enoise, uOn: on, uPos: [st.ex, st.ey], uRate: [st.rSmoke, st.rTemp, st.rFuel]};
+    const emitU = {uPuff: st.puff, uState: state.a, uDt: dt, uTime: simT, uSeed: st.seed * 13.7, uShape: st.shape, uRad: st.rad, uNoise: st.enoise, uOn: on, uPos: ep, uRate: [st.rSmoke, st.rTemp, st.rFuel]};
     pass(PR.emit, state.b, emitU); state.swap();
     pass(PR.react, state.b, {uState: state.a, uDt: dt, uIgnite: st.ignite, uBurn: st.burnR, uHeat: st.heat, uSoot: st.soot}); state.swap();
-    pass(PR.emitvel, vel.b, {uVel: vel.a, uShape: st.shape, uRad: st.rad, uOn: on, uUp: st.up, uOut: st.out, uTime: simT, uSeed: st.seed * 13.7, uPos: [st.ex, st.ey]}); vel.swap();
+    pass(PR.emitvel, vel.b, {uVel: vel.a, uShape: st.shape, uRad: st.rad, uOn: Math.min(on, 1), uUp: st.up, uOut: st.out, uTime: simT, uSeed: st.seed * 13.7, uPos: ep}); vel.swap();
+    applySplats();
     pass(PR.curl, curl, {uVel: vel.a});
     pass(PR.force, vel.b, {uVel: vel.a, uState: state.a, uCurl: curl, uDt: dt, uBuoy: st.buoy, uWeight: st.weight, uVort: st.vort * 15 * Math.sqrt(N / 256), uTurb: st.turb, uNSize: st.nsize, uTime: simT, uSeed: st.seed * 7.3, uWind: [st.windX, 0]}); vel.swap();
     pass(PR.div, div, {uVel: vel.a, uState: state.a, uExpand: st.expand});
@@ -571,30 +665,31 @@ function stepSim(){
     for(let i = 0; i < st.iters; i++){ pass(PR.jacobi, pres.b, {uP: pres.a, uDiv: div}); pres.swap(); }
     pass(PR.grad, vel.b, {uVel: vel.a, uP: pres.a}); vel.swap();
     if(st.eAmt > 0){
-      pass(PR.pupd, part.b, {uPart: part.a, uVel: vel.a, uDt: dt, uTime: simT, uSeed: st.seed * 3.1, uRate: st.eAmt, uLife: st.eLife, uRise: st.eRise, uFollow: st.eFollow, uJit: st.eJit, uOn: on, uShape: st.shape, uRad: st.rad, uPos: [st.ex, st.ey]}); part.swap();
+      pass(PR.pupd, part.b, {uPart: part.a, uVel: vel.a, uDt: dt, uTime: simT, uSeed: st.seed * 3.1, uRate: st.eAmt, uLife: st.eLife, uRise: st.eRise, uFollow: st.eFollow, uJit: st.eJit, uOn: on > 0.01 ? 1 : 0, uShape: st.shape, uRad: st.rad, uPos: ep}); part.swap();
     }
     simT += dt;
   }
   frameNo++;
 }
+let VIEW = [0, 0, 1, 1];
 function drawEmbers(w){
   const t = embTarget(w);
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, w, w); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   if(st.eAmt > 0){
     gl.useProgram(PR.pts);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, part.a.tex); gl.uniform1i(PR.pts.u('uPart'), 0);
-    gl.uniform1f(PR.pts.u('uSize'), st.eSize * w / 512); gl.uniform1f(PR.pts.u('uLife'), st.eLife); gl.uniform1f(PR.pts.u('uTime'), simT); gl.uniform1i(PR.pts.u('uPW'), PW);
+    gl.uniform1f(PR.pts.u('uSize'), st.eSize * w / 512); gl.uniform1f(PR.pts.u('uLife'), st.eLife); gl.uniform1f(PR.pts.u('uTime'), simT); gl.uniform1i(PR.pts.u('uPW'), PW); gl.uniform4fv(PR.pts.u('uView'), VIEW);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, PW * PW); gl.disable(gl.BLEND);
   }
   return t;
 }
-function renderTo(dst, mode, bg){
+function renderTo(dst, mode, bg, showObs = 0){
   const emb = drawEmbers(dst ? dst.w : gl.drawingBufferWidth);
   const pal = PALETTES[Object.keys(PALETTES)[st.pal]].map(hex3);
   const a = st.lightA * Math.PI / 180;
   pass(PR.render, dst, {uState: state.a, uVel: vel.a, uMode: {i: mode}, uBg: {i: bg}, uRamp: pal, uSmoke: hex3(st.smoke),
     uFire: st.fire, uFireScale: st.fscale, uDens: st.dens, uShade: st.shade, uAmb: st.amb, uGlow: st.glow,
-    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uEmb: emb, uEmbB: st.eBright, uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed});
+    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uView: VIEW, uShowObs: {i: showObs}, uSixPack: {i: st.sixPack}, uEmb: emb, uEmbB: st.eBright, uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed / VIEW[2]});
 }
 
 /* ---------- UI ---------- */
@@ -631,6 +726,14 @@ function addParam(box, p){
   }
   el.id = 'p_' + id; box.appendChild(row);
 }
+function addCheck(box, id, t){
+  const l = document.createElement('label'); l.className = 'check';
+  const c = document.createElement('input'); c.type = 'checkbox'; c.onchange = () => { st[id] = c.checked; save(); updDur(); };
+  binders.push(() => { c.checked = !!st[id]; });
+  l.appendChild(c); l.appendChild(document.createTextNode(t)); box.appendChild(l);
+}
+const note = (box, t) => { const n = document.createElement('p'); n.className = 'note'; n.textContent = t; box.appendChild(n); return n; };
+const h3 = (box, t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
 // presets
 {
   const d = section('Preset', 'プリセット');
@@ -638,14 +741,36 @@ function addParam(box, p){
   for(const [id, name, en, vals] of PRESETS){
     const b = document.createElement('button'); b.innerHTML = `<small></small><span></span>`;
     b.querySelector('small').textContent = en; b.querySelector('span').textContent = name; b.dataset.id = id;
-    b.onclick = () => { st = Object.assign({}, DEF, vals, {seed: st.seed, fRes: st.fRes, count: st.count, every: st.every, oColor: st.oColor, oMV: st.oMV, oEmit: st.oEmit, oAlpha: st.oAlpha}); st.preset = id; bindAll(); resetSim(); save(); markPreset(); };
+    b.onclick = () => { pushHist(); st = Object.assign({}, DEF, vals, {seed: st.seed, fRes: st.fRes, count: st.count, every: st.every, oColor: st.oColor, oMV: st.oMV, oEmit: st.oEmit, oAlpha: st.oAlpha, oSix: st.oSix, sixPack: st.sixPack, oLoop: st.oLoop, loopF: st.loopF, oCrop: st.oCrop, cropPad: st.cropPad, vidSec: st.vidSec, vidBg: st.vidBg, mouse: st.mouse, imX: st.imX, imY: st.imY, imS: st.imS}); st.preset = id; bindAll(); alloc(); resetSim(); save(); markPreset(); };
     g.appendChild(b);
   }
-  const n = document.createElement('p'); n.className = 'note'; n.textContent = 'プリセットを選んでから、下のスライダーで好みに調整してね。値を変えると最初からやり直されるよ。'; d.appendChild(n);
+  note(d, 'プリセットを選んでから、下のスライダーで好みに調整してね。値を変えると最初からやり直されるよ。');
+  h3(d, 'My presets');
+  const row = document.createElement('div'); row.className = 'row'; row.style.gridTemplateColumns = 'minmax(0,1fr) auto';
+  const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = 'プリセット名'; inp.setAttribute('aria-label', 'プリセット名');
+  inp.style.cssText = 'background:var(--field);border:0;border-bottom:1px solid var(--line2);padding:5px 6px;min-height:32px;font-size:16px';
+  const sb = document.createElement('button'); sb.className = 'btn'; sb.textContent = '今の設定を保存';
+  row.append(inp, sb); d.appendChild(row);
+  const list = document.createElement('div'); list.id = 'mylist'; d.appendChild(list);
+  sb.onclick = () => { const name = inp.value.trim() || ('プリセット ' + (myPresets().length + 1)); const L = myPresets().filter(x => x.name !== name); L.push({name, st: Object.assign({}, st)}); setMy(L); inp.value = ''; drawMy(); status('保存しました：' + name); };
+}
+function myPresets(){ try { return JSON.parse(localStorage.getItem('noctavia-fluid-presets') || '[]'); } catch(e){ return []; } }
+function setMy(L){ try { localStorage.setItem('noctavia-fluid-presets', JSON.stringify(L)); } catch(e){ status('保存できませんでした（ブラウザの保存領域）'); } }
+function drawMy(){
+  const list = $('mylist'); list.textContent = '';
+  for(const pr of myPresets()){
+    const r = document.createElement('div'); r.className = 'row'; r.style.gridTemplateColumns = 'minmax(0,1fr) auto auto';
+    const nm = document.createElement('span'); nm.textContent = pr.name; nm.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    const lb = document.createElement('button'); lb.className = 'btn'; lb.textContent = '読み込む';
+    lb.onclick = () => { pushHist(); st = Object.assign({}, DEF, pr.st); bindAll(); alloc(); resetSim(); save(); status('読み込みました：' + pr.name); };
+    const db = document.createElement('button'); db.className = 'btn'; db.textContent = '削除';
+    db.onclick = () => { setMy(myPresets().filter(x => x.name !== pr.name)); drawMy(); };
+    r.append(nm, lb, db); list.appendChild(r);
+  }
 }
 const markPreset = () => document.querySelectorAll('.presets button').forEach(b => b.classList.toggle('on', b.dataset.id === st.preset));
 for(const [key, en, jp] of SECTIONS){
-  const d = section(en, jp, key !== 'burn' && key !== 'ember');
+  const d = section(en, jp, !['burn', 'ember', 'move', 'img', 'obs'].includes(key));
   for(const p of P) if(p[2] === key) addParam(d, p);
   if(key === 'emit'){
     const row = document.createElement('div'); row.className = 'btns';
@@ -653,6 +778,17 @@ for(const [key, en, jp] of SECTIONS){
     b.onclick = () => { st.seed = Math.floor(Math.random() * 9999) + 1; resetSim(); save(); status('シード: ' + st.seed); };
     row.appendChild(b); d.appendChild(row);
   }
+  if(key === 'img'){
+    const l = document.createElement('label'); l.className = 'btn'; l.style.cssText = 'display:block;text-align:center;margin:8px 0;cursor:pointer';
+    l.textContent = '画像を読み込む（PNG / JPG）';
+    const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.style.display = 'none';
+    f.onchange = () => { if(f.files[0]) loadImage(f.files[0]); f.value = ''; };
+    l.appendChild(f); d.insertBefore(l, d.children[1]);
+    const nm = note(d, '画像はまだ読み込まれていません'); nm.id = 'imgName';
+    note(d, '透明部分のあるPNGは形（アルファ）を、透明のない画像は明るいところを使うよ。発生源の形を「画像」にすると、その形から炎や煙が出るよ。障害物を「画像」にすると、その形が壁になるよ。');
+  }
+  if(key === 'move') note(d, '発生源を動かすと、飛んでいく火の玉の尾や、剣を振った炎の軌跡が作れるよ。');
+  if(key === 'obs') note(d, '炎や煙が障害物にぶつかって回り込むよ。プレビューでは障害物がグレーで表示されるけど、書き出しには入らないよ。');
   if(key === 'ember'){ const n = document.createElement('p'); n.className = 'note'; n.textContent = '火の粉は流体の流れに乗って飛ぶ粒だよ。量を0にするとオフ。発光だけの書き出しにも入るよ。'; d.appendChild(n); }
   if(key === 'burn'){ const n = document.createElement('p'); n.className = 'note'; n.textContent = '燃料が着火温度を超えると燃えて、熱とすすを出すよ。膨張を上げると、燃えた瞬間に外へ押し広がる爆発になるよ。'; d.appendChild(n); }
 }
@@ -678,27 +814,47 @@ for(const [key, en, jp] of SECTIONS){
     binders.push(() => { c.checked = !!st[id]; });
     l.appendChild(c); l.appendChild(document.createTextNode(t)); d.appendChild(l);
   }
+  addCheck(d, 'oSix', '6方向ライティングマップ（A・Bの2枚）');
+  addParam(d, ['sixPack', '6方向の並び', 'x', 'sel', ['Unity方式（右・上・奥 / 左・下・前）', 'EmberGen方式（右・左・上 / 下・奥・前）'], 0]);
+  h3(d, 'Options');
+  addCheck(d, 'oLoop', 'ループさせる（最後から最初へなめらかにつなぐ）');
+  addParam(d, ['loopF', 'つなぎの長さ（割合）', 'x', 0.1, 0.5, 0.01, 0.3]);
+  addCheck(d, 'oCrop', '余白を自動でカット（炎の大きさに合わせて拡大）');
+  addParam(d, ['cropPad', 'カットするときの余白', 'x', 0, 0.15, 0.005, 0.04]);
   const bs = document.createElement('div'); bs.className = 'btns';
   const b = document.createElement('button'); b.className = 'btn pri'; b.id = 'export'; b.textContent = 'スプライトシートを書き出す';
   b.onclick = exportSheets; bs.appendChild(b); d.appendChild(bs);
+  h3(d, 'Video');
+  addParam(d, ['vidSec', '動画の長さ（秒）', 'x', 1, 12, 0.5, 4]);
+  addParam(d, ['vidBg', '動画の背景', 'x', 'sel', ['黒', 'グレー'], 0]);
+  const bs2 = document.createElement('div'); bs2.className = 'btns';
+  const vb = document.createElement('button'); vb.className = 'btn'; vb.id = 'video'; vb.textContent = '動画（WebM）を書き出す';
+  vb.onclick = exportVideo; bs2.appendChild(vb); d.appendChild(bs2);
+  note(d, '動画は実際の速さで録画するので、PCが重いと動きがゆっくりになることがあるよ。そのときは解像度を下げてから録画してね。開始の秒数はスプライトと同じ設定を使うよ。');
   const n = document.createElement('p'); n.className = 'note'; n.textContent = '書き出しのときは最初から同じ条件でシミュレーションし直すので、プレビューと同じ結果になるよ。UE5ではFlipbookとして読み込んで、Niagaraの SubUV に「行・列」を設定すると再生できるよ。モーションベクターは、Flipbookのフレーム間をなめらかにつなぐときに使うよ。'; d.appendChild(n);
 }
 function updDur(){
   const total = st.count * st.every * FRAME_DT * st.speed;
-  $('dur').textContent = `撮影する範囲：${st.start.toFixed(2)}秒〜${(st.start + total).toFixed(2)}秒（シミュレーション時間）`;
+  const L = st.oLoop ? Math.max(2, Math.round(st.count * st.loopF)) : 0;
+  $('dur').textContent = `撮影する範囲：${st.start.toFixed(2)}秒〜${(st.start + total + L * st.every * FRAME_DT * st.speed).toFixed(2)}秒（シミュレーション時間）` + (L ? `　ループのつなぎ ${L}コマ` : '');
 }
-function bindAll(){ binders.forEach(f => f()); updDur(); markPreset(); }
-const SIM_KEYS = new Set(P.filter(p => p[2] !== 'look').map(p => p[0]));
+function bindAll(){ binders.forEach(f => f()); updDur(); markPreset(); lastSnap = JSON.stringify(st); }
+const SIM_KEYS = new Set(P.filter(p => p[2] !== 'look' && p[2] !== 'x').map(p => p[0]));
 let resetTimer = 0;
+const HIST = [], REDO = []; let histTimer = 0;
+function pushHist(){ HIST.push(JSON.stringify(st)); if(HIST.length > 80) HIST.shift(); REDO.length = 0; }
 function changed(id){
+  if(!histTimer){ HIST.push(lastSnap || JSON.stringify(st)); if(HIST.length > 80) HIST.shift(); REDO.length = 0; }
+  clearTimeout(histTimer); histTimer = setTimeout(() => { histTimer = 0; }, 600);
   if(id === 'res'){ alloc(); }
+  if(['obsT', 'obsY', 'obsX', 'obsYc', 'obsR', 'imX', 'imY', 'imS'].includes(id)) buildObs();
   if(SIM_KEYS.has(id)){ clearTimeout(resetTimer); resetTimer = setTimeout(resetSim, 120); }
-  st.preset = null; markPreset(); updDur(); save();
+  st.preset = null; markPreset(); updDur(); save(); lastSnap = JSON.stringify(st);
 }
 
 /* ---------- loop ---------- */
 let playing = true, viewMode = 0, bgMode = 1, acc = 0, last = performance.now();
-function draw(){ renderTo(null, viewMode, bgMode); $('time').textContent = (frameNo * FRAME_DT * st.speed).toFixed(2) + ' s'; }
+function draw(){ renderTo(null, viewMode, bgMode, st.obsT ? 1 : 0); $('time').textContent = (frameNo * FRAME_DT * st.speed).toFixed(2) + ' s'; }
 function loop(now){
   const el = Math.min(0.1, (now - last) / 1000); last = now;
   if(playing && !exporting){
@@ -737,43 +893,113 @@ async function deliver(blob, filename){
   }
   status('この画面では保存できませんでした'); return false;
 }
+// run the capture sequence: calls onFrame(k) after positioning the sim at each captured frame
+async function runSequence(total, onFrame, label){
+  resetSim();
+  const startFrame = Math.round(st.start / (FRAME_DT * st.speed));
+  for(let i = 0; i < startFrame; i++) stepSim();
+  for(let k = 0; k < total; k++){
+    if(k > 0) for(let i = 0; i < st.every; i++) stepSim();
+    await onFrame(k);
+    if(k % 4 === 0){ status(`${label}… ${k + 1} / ${total}`); await new Promise(r => setTimeout(r, 0)); }
+  }
+}
+async function findCrop(total){
+  const R = 128, t = target(R, R, gl.RGBA8, gl.UNSIGNED_BYTE);
+  let x0 = R, y0 = R, x1 = -1, y1 = -1;
+  VIEW = [0, 0, 1, 1];
+  await runSequence(total, () => {
+    renderTo(t, 2, -1); const px = readTarget(t);
+    for(let y = 0; y < R; y++) for(let x = 0; x < R; x++) if(px[(y * R + x) * 4] > 28){ if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; }
+  }, '余白を調べています');
+  t.free();
+  if(x1 < 0) return [0, 0, 1, 1];
+  const pad = st.cropPad;
+  let cx = (x0 + x1 + 1) / 2 / R, cy = (y0 + y1 + 1) / 2 / R, side = Math.max(x1 - x0 + 1, y1 - y0 + 1) / R + pad * 2;
+  side = Math.min(1, side);
+  cx = Math.min(Math.max(cx, side / 2), 1 - side / 2); cy = Math.min(Math.max(cy, side / 2), 1 - side / 2);
+  return [cx - side / 2, cy - side / 2, side, side];
+}
 async function exportSheets(){
-  const outs = [['oColor', 0, 'color'], ['oEmit', 3, 'emissive'], ['oAlpha', 2, 'alpha'], ['oMV', 4, 'motion']].filter(o => st[o[0]]);
+  let outs = [['oColor', 0, 'color'], ['oEmit', 3, 'emissive'], ['oAlpha', 2, 'alpha'], ['oMV', 4, 'motion']].filter(o => st[o[0]]);
+  if(st.oSix) outs.push(['oSix', 5, 'sixway_A'], ['oSix', 6, 'sixway_B']);
   if(!outs.length){ status('書き出す種類を1つ以上選んでね'); return; }
-  exporting = true; $('export').disabled = true;
+  exporting = true; $('export').disabled = true; $('video').disabled = true;
   try {
     const F = st.fRes, cnt = st.count, cols = Math.round(Math.sqrt(cnt)), W = cols * F;
-    const sheets = outs.map(() => new Uint8Array(W * W * 4));
+    const L = st.oLoop ? Math.max(2, Math.round(cnt * st.loopF)) : 0, total = cnt + L;
+    VIEW = st.oCrop ? await findCrop(total) : [0, 0, 1, 1];
+    const frames = outs.map(() => []);
     const frameT = target(F, F, gl.RGBA8, gl.UNSIGNED_BYTE);
+    await runSequence(total, k => {
+      outs.forEach((o, si) => { renderTo(frameT, o[1], -1); frames[si].push(readTarget(frameT)); });
+    }, 'シミュレーション中');
+    frameT.free();
+    // loop: crossfade the extra frames back into the start (premultiplied for colour+alpha)
+    if(L){
+      outs.forEach((o, si) => {
+        const fr = frames[si], straight = o[1] === 0;
+        for(let i = 0; i < L; i++){
+          const w = i / L, A = fr[i], B = fr[i + cnt], outp = new Uint8Array(A.length);
+          for(let j = 0; j < A.length; j += 4){
+            if(straight){
+              const aA = A[j + 3] / 255, aB = B[j + 3] / 255, a = aB * (1 - w) + aA * w;
+              for(let c = 0; c < 3; c++){ const pm = B[j + c] * aB * (1 - w) + A[j + c] * aA * w; outp[j + c] = a > 0 ? Math.min(255, pm / a) : 0; }
+              outp[j + 3] = Math.round(a * 255);
+            } else for(let c = 0; c < 4; c++) outp[j + c] = Math.round(B[j + c] * (1 - w) + A[j + c] * w);
+          }
+          fr[i] = outp;
+        }
+        fr.length = cnt;
+      });
+    }
+    const sheets = outs.map(() => new Uint8Array(W * W * 4));
     flipFrames = [];
-    resetSim();
-    const startFrame = Math.round(st.start / (FRAME_DT * st.speed));
-    for(let i = 0; i < startFrame; i++) stepSim();
     for(let k = 0; k < cnt; k++){
-      if(k > 0) for(let i = 0; i < st.every; i++) stepSim();
       const col = k % cols, row = Math.floor(k / cols);
       outs.forEach((o, si) => {
-        renderTo(frameT, o[1], -1);
-        const px = readTarget(frameT), sh = sheets[si];
-        for(let y = 0; y < F; y++){
-          const src = (F - 1 - y) * F * 4, dst = ((row * F + y) * W + col * F) * 4;
-          sh.set(px.subarray(src, src + F * 4), dst);
-        }
+        const px = frames[si][k], sh = sheets[si];
+        for(let y = 0; y < F; y++){ const src = (F - 1 - y) * F * 4, dst = ((row * F + y) * W + col * F) * 4; sh.set(px.subarray(src, src + F * 4), dst); }
         if(si === 0){ const img = new ImageData(F, F); for(let y = 0; y < F; y++) img.data.set(px.subarray((F - 1 - y) * F * 4, (F - y) * F * 4), y * F * 4); flipFrames.push(img); }
       });
-      if(k % 4 === 0){ status(`シミュレーション中… ${k + 1} / ${cnt}`); await new Promise(r => setTimeout(r, 0)); }
     }
-    frameT.free();
-    const base = `NoctaviaFluid_${st.preset || 'custom'}_${cols}x${cols}_${W}`;
+    const base = `NoctaviaFluid_${st.preset || 'custom'}_${cols}x${cols}_${W}${st.oLoop ? '_loop' : ''}`;
     for(let si = 0; si < outs.length; si++){
       status('PNGを作成中… ' + outs[si][2]);
       const blob = await encodePNG(W, W, sheets[si]);
       if(!(await deliver(blob, `${base}_${outs[si][2]}.png`))) break;
     }
-    status(`書き出し完了：${cols}×${cols}（${cnt}コマ）、${W}×${W}px`);
+    status(`書き出し完了：${cols}×${cols}（${cnt}コマ）、${W}×${W}px${st.oLoop ? '、ループ' : ''}${st.oCrop ? '、余白カット' : ''}`);
     $('flipBtn').disabled = false;
   } catch(e){ console.error(e); status('書き出しに失敗しました: ' + e.message); }
-  finally { exporting = false; $('export').disabled = false; resetSim(); }
+  finally { VIEW = [0, 0, 1, 1]; exporting = false; $('export').disabled = false; $('video').disabled = false; resetSim(); }
+}
+async function exportVideo(){
+  if(!window.MediaRecorder || !cv.captureStream){ status('このブラウザは動画の書き出しに対応していません'); return; }
+  exporting = true; $('export').disabled = true; $('video').disabled = true;
+  try {
+    const stream = cv.captureStream(0), track = stream.getVideoTracks()[0];
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+    const rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 16e6});
+    const chunks = []; rec.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
+    const done = new Promise(r => rec.onstop = r);
+    resetSim();
+    const startFrame = Math.round(st.start / (FRAME_DT * st.speed));
+    for(let i = 0; i < startFrame; i++) stepSim();
+    rec.start();
+    const n = Math.round(st.vidSec * 30); let t0 = performance.now();
+    for(let f = 0; f < n; f++){
+      stepSim(); renderTo(null, 0, st.vidBg === 1 ? 2 : 0); gl.finish(); track.requestFrame && track.requestFrame();
+      const wait = t0 + (f + 1) * (1000 / 30) - performance.now();
+      await new Promise(r => setTimeout(r, Math.max(0, wait)));
+      if(f % 10 === 0) status(`動画を録画中… ${f + 1} / ${n}`);
+    }
+    rec.stop(); await done;
+    const blob = new Blob(chunks, {type: 'video/webm'});
+    await deliver(blob, `NoctaviaFluid_${st.preset || 'custom'}_${st.vidSec}s.webm`);
+    status('動画の書き出し完了');
+  } catch(e){ console.error(e); status('動画の書き出しに失敗しました: ' + e.message); }
+  finally { exporting = false; $('export').disabled = false; $('video').disabled = false; resetSim(); }
 }
 function showFlip(on){
   clearInterval(flipTimer);
@@ -791,9 +1017,48 @@ function showFlip(on){
 }
 $('flipBtn').onclick = () => showFlip($('flip').style.display !== 'block');
 
-bindAll(); resetSim();
+function loadImage(file){
+  const url = URL.createObjectURL(file); const im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas'); const sc = Math.min(1, 1024 / Math.max(im.width, im.height));
+    c.width = Math.max(1, Math.round(im.width * sc)); c.height = Math.max(1, Math.round(im.height * sc));
+    const ctx = c.getContext('2d'); ctx.drawImage(im, 0, 0, c.width, c.height);
+    const px = ctx.getImageData(0, 0, c.width, c.height).data; let alpha = 0;
+    for(let i = 3; i < px.length; i += 4) if(px[i] < 250){ alpha = 1; break; }
+    gl.bindTexture(gl.TEXTURE_2D, imgTex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    imgInfo = {w: c.width, h: c.height, alpha, ok: true};
+    $('imgName').textContent = `読み込み済み：${file.name}（${im.width}×${im.height}、${alpha ? 'アルファの形' : '明るさの形'}を使用）`;
+    URL.revokeObjectURL(url); buildObs(); resetSim();
+    if(st.shape !== 4 && st.obsT !== 3) status('画像を読み込んだよ。発生源の「形」か「障害物」で「画像」を選んでね');
+  };
+  im.onerror = () => status('画像を読み込めませんでした');
+  im.src = url;
+}
+/* mouse: drag on the preview to push wind / place fuel / place smoke (preview only) */
+let drag = null;
+cv.addEventListener('pointerdown', e => { if(!st.mouse) return; cv.setPointerCapture(e.pointerId); drag = uvOf(e); });
+cv.addEventListener('pointermove', e => {
+  if(!drag) return; const u = uvOf(e);
+  splats.push({kind: st.mouse - 1, at: u, dx: (u[0] - drag[0]) * 60, dy: (u[1] - drag[1]) * 60}); drag = u;
+});
+const endDrag = () => { drag = null; };
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+function uvOf(e){ const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height]; }
+segs('segMouse', v => { st.mouse = v; cv.style.cursor = v ? 'crosshair' : ''; save(); });
+function undo(){ if(!HIST.length) return; REDO.push(JSON.stringify(st)); st = JSON.parse(HIST.pop()); bindAll(); alloc(); resetSim(); save(); }
+function redo(){ if(!REDO.length) return; HIST.push(JSON.stringify(st)); st = JSON.parse(REDO.pop()); bindAll(); alloc(); resetSim(); save(); }
+$('undo').onclick = undo; $('redo').onclick = redo;
+addEventListener('keydown', e => {
+  if(e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y'){ e.preventDefault(); redo(); }
+});
+st.mouse = st.mouse || 0;
+$('segMouse').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === st.mouse));
+drawMy(); bindAll(); resetSim();
 requestAnimationFrame(loop);
-window.__fluid = {st: () => st, stepSim, resetSim, draw, setPreset: id => document.querySelector(`.presets button[data-id="${id}"]`).click(), exportSheets};
+window.__fluid = {exportVideo, st: () => st, stepSim, resetSim, draw, setPreset: id => document.querySelector(`.presets button[data-id="${id}"]`).click(), exportSheets};
 }
 </script>
 </body>
