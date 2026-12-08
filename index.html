@@ -348,7 +348,7 @@ uniform vec3 uRamp[4]; uniform vec3 uSmoke;
 uniform float uFire, uFireScale, uDens, uShade, uAmb, uGlow, uMV, uVelK;
 uniform vec2 uLight;
 uniform vec4 uView; uniform int uShowObs, uSixPack;
-uniform float uRot, uAxis, uRevNoise;
+uniform float uRot, uAxis, uRevNoise, uSmokeOn, uFireOn;
 vec3 ramp(float t){
   t = clamp(t, 0.0, 1.0) * 3.0;
   return t < 1.0 ? mix(uRamp[0], uRamp[1], t) : t < 2.0 ? mix(uRamp[1], uRamp[2], t - 1.0) : mix(uRamp[2], uRamp[3], t - 2.0);
@@ -376,9 +376,9 @@ vec4 vol3D(){
     for(int i = 0; i < 72; i++){
       vec3 p = ro + rd * t;
       vec4 s = revS(p);
-      float sig = max(s.r, 0.0) * uDens * 2.2;
+      float sig = max(s.r, 0.0) * uDens * 2.2 * uSmokeOn;
       float burn = mix(max(s.g, 0.0), max(s.b, 0.0) * smoothstep(uIgn, uIgn + 0.08, max(s.g, 0.0)) * 1.6, uSrcMix) * uFireScale;
-      vec3 em = ramp(burn) * uFire * smoothstep(0.1, 0.3, burn) * 14.0;
+      vec3 em = ramp(burn) * uFire * smoothstep(0.1, 0.3, burn) * 14.0 * uFireOn;
       float lit = 0.45 + 0.55 * clamp(1.0 - revS(p + vec3(-0.06, 0.08, 0.04)).r * uDens * 0.25, 0.0, 1.0);
       col += T * (uSmoke * lit * sig + em) * dt;
       T *= exp(-sig * dt);
@@ -404,7 +404,7 @@ void main(){
   vec2 lick = vec2(fbm3(lq) - 0.5, (fbm3(lq + 9.1) - 0.5) * 0.4) * uLick * 0.08;
   vec4 s = texture(uState, U);
   vec4 sf = texture(uState, U + lick);
-  float sm = max(s.r, 0.0), tp = max(sf.g, 0.0);
+  float sm = max(s.r, 0.0) * uSmokeOn, tp = max(sf.g, 0.0);
   float aS = 1.0 - exp(-sm * uDens);
   // self shadowing: march toward the light through the smoke
   float trans = march(U, uLight);
@@ -421,12 +421,12 @@ void main(){
   float w = mix(0.16, 0.012, uSharp);
   float edge = smoothstep(th - w, th + w, tf);
   tf = max(tf - max(th - 0.17, 0.0) * 0.6, 0.0);
-  vec3 em = ramp(tf) * uFire * edge * exp(-sm * uDens * 0.12);
+  vec3 em = ramp(tf) * uFire * edge * exp(-sm * uDens * 0.12) * uFireOn;
   float e = texture(uEmb, vUv).r;
-  em += ramp(0.5 + 0.3 * min(e, 1.0)) * e * uEmbB;
-  vec3 smokeCol = uSmoke * lit + ramp(min(tf * 1.5, 0.6)) * uGlow * smoothstep(0.02, 0.3, tf);
+  em += ramp(0.5 + 0.3 * min(e, 1.0)) * e * uEmbB * uFireOn;
+  vec3 smokeCol = uSmoke * lit + ramp(min(tf * 1.5, 0.6)) * uGlow * smoothstep(0.02, 0.3, tf) * uFireOn;
   vec3 prem = smokeCol * aS + em;
-  float a = clamp(aS + dot(em, vec3(0.3, 0.5, 0.2)), 0.0, 1.0);
+  float a = clamp(aS + max(max(em.r, em.g), em.b), 0.0, 1.0);
   vec4 col;
   if(uMode == 5 || uMode == 6){
     // six-way lightmaps (in-plane directions are marched; front/back are estimated from density)
@@ -675,6 +675,8 @@ const P = [
   ['heat', '発熱', 'burn', 0, 5, 0.05, 1.5],
   ['soot', 'すす（煙になる量）', 'burn', 0, 4, 0.05, 0.4],
   ['expand', '膨張（爆発の広がり）', 'burn', 0, 8, 0.05, 0.3],
+  ['showFire', '炎', 'look', 'sel', ['非表示', '表示'], 1],
+  ['showSmoke', '煙', 'look', 'sel', ['非表示', '表示'], 1],
   ['pal', '炎の色', 'look', 'sel', Object.keys(PALETTES), 0],
   ['fsrc', '炎の形の元（0=温度 1=燃料）', 'look', 0, 1, 0.01, 1],
   ['fire', '炎の明るさ', 'look', 0, 4, 0.05, 1.4],
@@ -867,7 +869,7 @@ function renderTo(dst, mode, bg, showObs = 0){
   const a = st.lightA * Math.PI / 180;
   pass(PR.render, dst, {uState: state.a, uVel: vel.a, uMode: {i: mode}, uBg: {i: bg}, uRamp: pal, uSmoke: hex3(st.smoke),
     uFire: st.fire, uFireScale: st.fscale, uDens: st.dens, uShade: st.shade, uAmb: st.amb, uGlow: st.glow,
-    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uView: VIEW, uShowObs: {i: showObs}, uSixPack: {i: st.sixPack}, uRot: performance.now() / 1000 * 0.5, uAxis: st.ex, uRevNoise: st.vdbNoise, uEmb: emb, uEmbB: st.eBright, uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed / VIEW[2]});
+    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uView: VIEW, uShowObs: {i: showObs}, uSixPack: {i: st.sixPack}, uRot: performance.now() / 1000 * 0.5, uAxis: st.ex, uRevNoise: st.vdbNoise, uSmokeOn: st.showSmoke ? 1 : 0, uFireOn: st.showFire ? 1 : 0, uEmb: emb, uEmbB: st.eBright, uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed / VIEW[2]});
 }
 
 /* ---------- UI ---------- */
@@ -965,6 +967,7 @@ for(const [key, en, jp] of SECTIONS){
     const nm = note(d, '画像はまだ読み込まれていません'); nm.id = 'imgName';
     note(d, '透明部分のあるPNGは形（アルファ）を、透明のない画像は明るいところを使うよ。発生源の形を「画像」にすると、その形から炎や煙が出るよ。障害物を「画像」にすると、その形が壁になるよ。');
   }
+  if(key === 'look') d.insertBefore(Object.assign(document.createElement('p'), {className: 'note', textContent: '炎・煙の表示は、プレビュー・スプライト・動画・6方向・VDBのすべての書き出しに反映されるよ（煙を消しても、流れの計算には煙が使われたまま）。'}), d.children[3]);
   if(key === 'move') note(d, '発生源を動かすと、飛んでいく火の玉の尾や、剣を振った炎の軌跡が作れるよ。');
   if(key === 'obs') note(d, '炎や煙が障害物にぶつかって回り込むよ。プレビューでは障害物がグレーで表示されるけど、書き出しには入らないよ。');
   if(key === 'ember'){ const n = document.createElement('p'); n.className = 'note'; n.textContent = '火の粉は流体の流れに乗って飛ぶ粒だよ。量を0にするとオフ。発光だけの書き出しにも入るよ。'; d.appendChild(n); }
@@ -1174,6 +1177,7 @@ function vnoiseJS(x, y, z){
 }
 async function exportVDB(){
   if(!hasFloat){ status('この環境では浮動小数テクスチャが使えないので、VDBは書き出せません'); return; }
+  if(!st.showSmoke && !st.showFire){ status('炎と煙の両方が非表示だと、VDBに書き出すものがないよ'); return; }
   exporting = true; ['export', 'video', 'vdb'].forEach(id => $(id).disabled = true);
   try {
     const D = st.vdbRes, H = D, frames = st.vdbFrames, files = [];
@@ -1204,11 +1208,12 @@ async function exportVDB(){
         dens[i] = Math.max(sm, 0) * st.vdbDens; temp[i] = tp; flm[i] = fu * g * g * (3 - 2 * g) * 1.6;
       }
       const idx = (x, y, z) => (z * H + y) * D + x;
-      const grids = [
-        {name: 'density', dims: [D, H, D], get: (x, y, z) => dens[idx(x, y, z)]},
-        {name: 'temperature', dims: [D, H, D], get: (x, y, z) => temp[idx(x, y, z)]},
-        {name: 'flames', dims: [D, H, D], get: (x, y, z) => flm[idx(x, y, z)]},
-      ];
+      const grids = [];
+      if(st.showSmoke) grids.push({name: 'density', dims: [D, H, D], get: (x, y, z) => dens[idx(x, y, z)]});
+      if(st.showFire){
+        grids.push({name: 'temperature', dims: [D, H, D], get: (x, y, z) => temp[idx(x, y, z)]});
+        grids.push({name: 'flames', dims: [D, H, D], get: (x, y, z) => flm[idx(x, y, z)]});
+      }
       const r = VDB.write(grids, st.vdbVox, [-D / 2 * st.vdbVox, 0, -D / 2 * st.vdbVox]);
       files.push({name: `${base}_${String(k + 1).padStart(4, '0')}.vdb`, data: r.bytes});
       lastInfo = r.leaves.join('/');
