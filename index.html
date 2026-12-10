@@ -262,7 +262,7 @@ void main(){
 }
 </script>
 <script id="fs-emitvel" type="x-shader/x-fragment">
-uniform sampler2D uVel; uniform float uShape, uRad, uOn, uUp, uOut, uTime, uSeed;
+uniform sampler2D uVel; uniform float uShape, uRad, uOn, uUp, uOut, uTime, uSeed, uDir;
 uniform vec2 uPos;
 void main(){
   vec2 v = texture(uVel, vUv).xy;
@@ -274,7 +274,7 @@ void main(){
   else m = 1.0 - smoothstep(0.01, 0.035, abs(length(d) - uRad));
   vec2 out_ = uShape > 3.5 ? vec2(0.0) : (uShape > 0.5 && uShape < 1.5) || uShape > 2.5 ? vec2(sign(d.x) * smoothstep(0.0, uRad, abs(d.x)), 0.0) : normalize(d + 1e-5);
   float jitter = fbm3(vec3(vUv * 10.0, uTime * 3.0 + uSeed * 2.0)) * 2.0 - 1.0;
-  vec2 target = vec2(0.0, uUp) + out_ * uOut * (0.8 + 0.4 * jitter);
+  vec2 target = vec2(sin(uDir), cos(uDir)) * uUp + out_ * uOut * (0.8 + 0.4 * jitter);
   o = vec4(mix(v, target, m * uOn * 0.6), 0.0, 1.0);
 }
 </script>
@@ -349,6 +349,7 @@ uniform float uFire, uFireScale, uDens, uShade, uAmb, uGlow, uMV, uVelK;
 uniform vec2 uLight;
 uniform vec4 uView; uniform int uShowObs, uSixPack;
 uniform float uRot, uAxis, uRevNoise, uSmokeOn, uFireOn;
+uniform int uToon; uniform float uTRim, uPix, uTLine, uTLo, uTMid, uTHi, uTSmoke; uniform vec3 uTC1, uTC2, uTC3, uTLineC, uTS1, uTS2;
 vec3 ramp(float t){
   t = clamp(t, 0.0, 1.0) * 3.0;
   return t < 1.0 ? mix(uRamp[0], uRamp[1], t) : t < 2.0 ? mix(uRamp[1], uRamp[2], t - 1.0) : mix(uRamp[2], uRamp[3], t - 2.0);
@@ -386,6 +387,50 @@ vec4 vol3D(){
     }
   }
   return vec4(col, 1.0 - T);
+}
+float march(vec2 U, vec2 d);
+// fire value with the same licks / tongues as the normal look; <0 means outside the flame
+float fireSig(vec2 U){
+  vec3 lq = vec3(U.x * uTFreq * 0.5, U.y * uTFreq * 0.12 - uTime * 1.6, uTime * 0.7);
+  vec2 lick = vec2(fbm3(lq) - 0.5, (fbm3(lq + 9.1) - 0.5) * 0.4) * uLick * 0.08;
+  vec4 sf = texture(uState, U + lick);
+  float tp = max(sf.g, 0.0);
+  float burning = max(sf.b, 0.0) * smoothstep(uIgn, uIgn + 0.08, tp) * 1.6;
+  float tf = mix(tp, burning, uSrcMix) * uFireScale;
+  float dn = fbm3(vec3(U * uDFreq + vec2(0.0, -uTime * 2.2), uTime * 1.3)) * 2.0 - 0.9;
+  tf *= 1.0 + dn * uDetail * smoothstep(0.02, 0.4, tf);
+  float tn = fbm3(vec3(U.x * uTFreq, U.y * uTFreq * 0.22 - uTime * 3.0, uTime * 0.9 + 4.0));
+  float th = uTLo + (tn - 0.45) * uTongue * 0.5 * smoothstep(0.0, 0.5, 1.0 - tf);
+  th = max(th, max(uTLo * 0.4, 0.02));
+  return tf >= th ? tf : -1.0;
+}
+int fireBand(vec2 U){ float v = fireSig(U); return v < 0.0 ? 0 : v < uTMid ? 1 : v < uTHi ? 2 : 3; }
+int smokeBand(vec2 U){ return (1.0 - exp(-max(texture(uState, U).r, 0.0) * uDens)) > uTSmoke ? 1 : 0; }
+vec4 toonAt(vec2 U, out vec3 emis){
+  emis = vec3(0.0);
+  int b = uFireOn > 0.5 ? fireBand(U) : 0;
+  vec2 dx = vec2(uPix * uTLine, 0.0), dy = vec2(0.0, uPix * uTLine);
+  if(b > 0){
+    int m = b;
+    if(uTLine > 0.0){ m = min(min(fireBand(U + dx), fireBand(U - dx)), min(fireBand(U + dy), fireBand(U - dy))); }
+    if(uTRim > 0.0 && b > 1){
+      vec2 rx = vec2(uPix * uTRim, 0.0), ry = vec2(0.0, uPix * uTRim);
+      if(min(min(fireBand(U + rx), fireBand(U - rx)), min(fireBand(U + ry), fireBand(U - ry))) == 0){ b = 1; m = 1;
+        if(uTLine > 0.0 && min(min(fireBand(U + rx * 0.0 + dx), fireBand(U - dx)), min(fireBand(U + dy), fireBand(U - dy))) == 0) m = 0; }
+    }
+    vec3 c = b == 1 ? uTC1 : b == 2 ? uTC2 : uTC3;
+    if(m < b) c = uTLineC;
+    emis = m < b ? vec3(0.0) : c;
+    return vec4(c, 1.0);
+  }
+  if(uSmokeOn > 0.5 && smokeBand(U) == 1){
+    int m = 1;
+    if(uTLine > 0.0) m = min(min(smokeBand(U + dx), smokeBand(U - dx)), min(smokeBand(U + dy), smokeBand(U - dy)));
+    float lit = march(U, uLight);
+    vec3 c = lit > 0.55 ? uTS1 : uTS2;
+    return vec4(m < 1 ? uTLineC : c, 1.0);
+  }
+  return vec4(0.0);
 }
 float march(vec2 U, vec2 d){
   float acc = 0.0; float jt = hash(vec3(gl_FragCoord.xy, 3.0));
@@ -444,6 +489,15 @@ void main(){
   else if(uMode == 3) col = vec4(min(em, vec3(1.0)), 1.0);
   else if(uMode == 1) col = vec4(min(prem, vec3(1.0)), 1.0);
   else col = vec4(a > 0.0 ? min(prem / a, vec3(1.0)) : vec3(0.0), a);
+  if(uToon == 1 && uMode <= 3){
+    vec3 te; vec4 tc = toonAt(U, te);
+    float eb = texture(uEmb, vUv).r * uEmbB * uFireOn;
+    if(tc.a < 0.5 && eb > 0.7){ tc = vec4(uTC1, 1.0); te = uTC1; }
+    if(uMode == 0) col = tc;
+    else if(uMode == 1) col = vec4(tc.rgb * tc.a, 1.0);
+    else if(uMode == 2) col = vec4(vec3(tc.a), 1.0);
+    else col = vec4(te, 1.0);
+  }
   if(uBg >= 0 && uMode == 0){
     vec3 bg = uBg == 0 ? vec3(0.0) : uBg == 2 ? vec3(0.32) : mix(vec3(0.16), vec3(0.24), mod(floor(gl_FragCoord.x / 16.0) + floor(gl_FragCoord.y / 16.0), 2.0));
     col = vec4(mix(bg, col.rgb, col.a), 1.0);
@@ -625,7 +679,7 @@ const PALETTES = {
   'ノクターヴィア': ['#000000', '#3b0a6e', '#b98cff', '#ffe9ff'],
 };
 const SECTIONS = [
-  ['emit', 'Emitter', '発生源'], ['sim', 'Simulation', 'シミュレーション'], ['burn', 'Combustion', '燃焼'], ['look', 'Look', '見た目'], ['ember', 'Embers', '火の粉'], ['move', 'Motion', '発生源の移動'], ['img', 'Image', '画像'], ['obs', 'Obstacle', '障害物']
+  ['emit', 'Emitter', '発生源'], ['sim', 'Simulation', 'シミュレーション'], ['burn', 'Combustion', '燃焼'], ['look', 'Look', '見た目'], ['toon', 'Toon', 'トゥーン描画'], ['ember', 'Embers', '火の粉'], ['move', 'Motion', '発生源の移動'], ['img', 'Image', '画像'], ['obs', 'Obstacle', '障害物']
 ];
 const P = [
   // id, label, section, min, max, step, default
@@ -635,7 +689,8 @@ const P = [
   ['ey', '位置 Y', 'emit', 0, 1, 0.01, 0.12],
   ['rad', '大きさ', 'emit', 0.01, 0.4, 0.005, 0.055],
   ['burstT', 'バーストの長さ（秒）', 'emit', 0.03, 1.5, 0.01, 0.25],
-  ['up', '上向きの勢い', 'emit', -0.5, 1.5, 0.01, 0.15],
+  ['up', '噴き出す勢い', 'emit', -0.5, 2, 0.01, 0.15],
+  ['dir', '噴き出す向き（度・0=上 90=右）', 'emit', -180, 180, 1, 0],
   ['out', '外向きの勢い', 'emit', 0, 2.5, 0.01, 0],
   ['enoise', '出口のムラ', 'emit', 0, 1, 0.01, 0.7],
   ['puff', '燃え方の脈動（ちぎれる炎）', 'emit', 0, 1, 0.01, 0.5],
@@ -693,6 +748,19 @@ const P = [
   ['lick', 'ゆらめき（形のうねり）', 'look', 0, 1.5, 0.01, 0.35],
   ['detail', '炎の細かいゆらぎ', 'look', 0, 1.5, 0.01, 0.35],
   ['dfreq', 'ゆらぎの細かさ', 'look', 4, 60, 1, 22],
+  ['toon', 'トゥーン描画', 'toon', 'sel', ['オフ', 'オン'], 0],
+  ['tLine', 'フチ線の太さ（px）', 'toon', 0, 6, 0.1, 2.2],
+  ['tRim', '外側の色の最低幅（px）', 'toon', 0, 12, 0.5, 5],
+  ['tLo', '外側のしきい値（炎の大きさ）', 'toon', 0.03, 0.5, 0.005, 0.14],
+  ['tMid', '2段目のしきい値', 'toon', 0.05, 1, 0.005, 0.26],
+  ['tHi', '芯のしきい値', 'toon', 0.1, 1.5, 0.005, 0.45],
+  ['tc1', '外側の色', 'toon', 'color', null, '#fff1b8'],
+  ['tc2', '2段目の色', 'toon', 'color', null, '#e2452b'],
+  ['tc3', '芯の色', 'toon', 'color', null, '#f6a33a'],
+  ['tLineC', 'フチ線の色', 'toon', 'color', null, '#26120a'],
+  ['tSmoke', '煙のしきい値', 'toon', 0.05, 0.9, 0.01, 0.35],
+  ['ts1', '煙の明るい色', 'toon', 'color', null, '#8f8798'],
+  ['ts2', '煙の影の色', 'toon', 'color', null, '#4d4655'],
   ['eAmt', '火の粉の量', 'ember', 0, 3, 0.01, 0],
   ['eLife', '火の粉の寿命（秒）', 'ember', 0.2, 4, 0.05, 1.6],
   ['eRise', '上昇', 'ember', -0.3, 1, 0.01, 0.15],
@@ -702,13 +770,17 @@ const P = [
   ['eBright', '明るさ', 'ember', 0, 4, 0.05, 1.6],
 ];
 const DEF = Object.fromEntries(P.map(p => [p[0], p[p.length - 1]]));
-Object.assign(DEF, {vdbRes: 96, vdbFrames: 24, vdbNoise: 0.5, vdbVox: 2, vdbDens: 1,
+Object.assign(DEF, {dir: 0, toon: 0,
+  vdbRes: 96, vdbFrames: 24, vdbNoise: 0.5, vdbVox: 2, vdbDens: 1,
   sixPack: 0, oSix: false, oLoop: false, loopF: 0.3, oCrop: false, cropPad: 0.04, vidSec: 4, vidBg: 0, mouse: 0,
   eAmt: 0.4,
   seed: 1, fRes: 256, count: 36, start: 1, every: 2, oColor: true, oMV: false, oEmit: false, oAlpha: false, mv: 4});
 
 const PRESETS = [
   ['campfire', 'たき火', 'campfire', {}],
+  ['toonjet', 'トゥーン火炎放射', 'toon flame jet', {shape: 0, mode: 0, ex: 0.04, ey: 0.5, rad: 0.06, dir: 90, up: 1.7, out: 0.2, enoise: 0.6, puff: 0.35, tLo: 0.09, tMid: 0.19, tHi: 0.36, fscale: 0.6, rSmoke: 0, rTemp: 3, rFuel: 10, res: 3, mc: 1, buoy: 0.25, weight: 0, vort: 3.5, turb: 1.6, nsize: 9, keepS: 0.7, cool: 1.4, keepV: 0.985, ignite: 0.05, burnR: 0.55, heat: 0.8, soot: 0, expand: 0.3, fsrc: 1, sharp: 0.9, tongue: 0.7, tfreq: 12, lick: 0.7, detail: 0.5, showSmoke: 0, toon: 1, eAmt: 0, start: 2}],
+  ['toonfire', 'トゥーンのたき火', 'toon campfire', {toon: 1, showSmoke: 0, tongue: 0.7, lick: 0.6, puff: 0.8, sharp: 0.9, eAmt: 0.12, tLo: 0.12}],
+  ['toonboom', 'トゥーン爆発', 'toon explosion', {fsrc: 0, start: 0, shape: 0, mode: 1, ex: 0.5, ey: 0.32, rad: 0.09, burstT: 0.15, up: 0.1, out: 0.7, enoise: 0.8, rSmoke: 3, rTemp: 5, rFuel: 9, buoy: 0.8, weight: 0.05, vort: 3, turb: 1.2, nsize: 8, keepS: 0.85, keepV: 0.88, ignite: 0.05, burnR: 1.5, heat: 1.4, cool: 0.9, envT: 1.2, soot: 0.5, expand: 1.2, fscale: 0.7, dens: 2.5, toon: 1, ts1: '#b3a9b8', ts2: '#6a6070', tLo: 0.14, tMid: 0.26, tHi: 0.42, tSmoke: 0.3}],
   ['blaze', '燃えさかる炎（高精細）', 'detailed blaze', {shape: 3, mode: 0, ex: 0.5, ey: 0.06, rad: 0.42, up: 0.2, out: 0, enoise: 0.35, rSmoke: 0.15, rTemp: 1.2, rFuel: 4, res: 4, mc: 1, speed: 1, buoy: 1.5, puff: 0.7, tongue: 0.4, tfreq: 11, lick: 0.4, weight: 0.05, vort: 4, turb: 2.6, nsize: 12, keepS: 0.7, cool: 2.6, keepV: 0.97, iters: 30, ignite: 0.05, burnR: 0.75, heat: 0.9, soot: 0.25, expand: 0.4, fire: 1.9, fscale: 0.5, dens: 3, smoke: '#3d3740', shade: 0.7, amb: 0.2, glow: 1.0, sharp: 0.8, detail: 0.55, dfreq: 30, eAmt: 0.6, eLife: 2.2, eRise: 0.12, eFollow: 0.9, eJit: 0.7, eSize: 4, eBright: 2, start: 1.5}],
   ['explosion', '爆発', 'explosion', {fsrc: 0, start: 0, shape: 0, mode: 1, ex: 0.5, ey: 0.32, rad: 0.09, burstT: 0.15, up: 0.1, out: 0.7, enoise: 0.8, rSmoke: 3, rTemp: 5, rFuel: 9, buoy: 0.8, weight: 0.05, vort: 3, turb: 1.2, nsize: 8, keepS: 0.85, cool: 1.6, keepV: 0.88, ignite: 0.05, burnR: 6, heat: 1.0, soot: 1.2, expand: 1.2, fire: 1.6, fscale: 0.5, dens: 4, smoke: '#6f6a76', shade: 0.85, amb: 0.2, glow: 1.0}],
   ['smoke', '煙', 'smoke plume', {fsrc: 0, shape: 0, mode: 0, ex: 0.5, ey: 0.1, rad: 0.06, up: 0.2, out: 0, enoise: 0.6, rSmoke: 2.5, rTemp: 0.9, rFuel: 0, buoy: 0.9, weight: 0, vort: 2.5, turb: 1.0, nsize: 7, keepS: 0.9, cool: 0.5, keepV: 0.96, fire: 0, dens: 4, smoke: '#c9c4d1', shade: 0.85, amb: 0.3, glow: 0}],
@@ -836,7 +908,7 @@ function stepSim(){
     const emitU = {uPuff: st.puff, uState: state.a, uDt: dt, uTime: simT, uSeed: st.seed * 13.7, uShape: st.shape, uRad: st.rad, uNoise: st.enoise, uOn: on, uPos: ep, uRate: [st.rSmoke, st.rTemp, st.rFuel]};
     pass(PR.emit, state.b, emitU); state.swap();
     pass(PR.react, state.b, {uState: state.a, uDt: dt, uIgnite: st.ignite, uBurn: st.burnR, uHeat: st.heat, uSoot: st.soot}); state.swap();
-    pass(PR.emitvel, vel.b, {uVel: vel.a, uShape: st.shape, uRad: st.rad, uOn: Math.min(on, 1), uUp: st.up, uOut: st.out, uTime: simT, uSeed: st.seed * 13.7, uPos: ep}); vel.swap();
+    pass(PR.emitvel, vel.b, {uVel: vel.a, uShape: st.shape, uRad: st.rad, uDir: st.dir * Math.PI / 180, uOn: Math.min(on, 1), uUp: st.up, uOut: st.out, uTime: simT, uSeed: st.seed * 13.7, uPos: ep}); vel.swap();
     applySplats();
     pass(PR.curl, curl, {uVel: vel.a});
     pass(PR.force, vel.b, {uVel: vel.a, uState: state.a, uCurl: curl, uDt: dt, uBuoy: st.buoy, uWeight: st.weight, uVort: st.vort * 15 * Math.sqrt(N / 256), uTurb: st.turb, uNSize: st.nsize, uTime: simT, uSeed: st.seed * 7.3, uWind: [st.windX, 0]}); vel.swap();
@@ -869,7 +941,7 @@ function renderTo(dst, mode, bg, showObs = 0){
   const a = st.lightA * Math.PI / 180;
   pass(PR.render, dst, {uState: state.a, uVel: vel.a, uMode: {i: mode}, uBg: {i: bg}, uRamp: pal, uSmoke: hex3(st.smoke),
     uFire: st.fire, uFireScale: st.fscale, uDens: st.dens, uShade: st.shade, uAmb: st.amb, uGlow: st.glow,
-    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uView: VIEW, uShowObs: {i: showObs}, uSixPack: {i: st.sixPack}, uRot: performance.now() / 1000 * 0.5, uAxis: st.ex, uRevNoise: st.vdbNoise, uSmokeOn: st.showSmoke ? 1 : 0, uFireOn: st.showFire ? 1 : 0, uEmb: emb, uEmbB: st.eBright, uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed / VIEW[2]});
+    uLight: [Math.cos(a) * 0.2, Math.sin(a) * 0.2], uView: VIEW, uShowObs: {i: showObs}, uSixPack: {i: st.sixPack}, uRot: performance.now() / 1000 * 0.5, uAxis: st.ex, uRevNoise: st.vdbNoise, uSmokeOn: st.showSmoke ? 1 : 0, uFireOn: st.showFire ? 1 : 0, uEmb: emb, uEmbB: st.eBright, uToon: {i: st.toon}, uTRim: st.tRim, uPix: VIEW[2] / (dst ? dst.w : gl.drawingBufferWidth), uTLine: st.tLine, uTLo: st.tLo, uTMid: st.tMid, uTHi: st.tHi, uTSmoke: st.tSmoke, uTC1: hex3(st.tc1), uTC2: hex3(st.tc2), uTC3: hex3(st.tc3), uTLineC: hex3(st.tLineC), uTS1: hex3(st.ts1), uTS2: hex3(st.ts2), uSrcMix: st.fsrc, uIgn: st.ignite, uSharp: st.sharp, uTongue: st.tongue, uTFreq: st.tfreq, uLick: st.lick, uDetail: st.detail, uDFreq: st.dfreq, uTime: simT, uMV: st.mv * FRAME_DT * st.every * st.speed / VIEW[2]});
 }
 
 /* ---------- UI ---------- */
@@ -951,6 +1023,7 @@ function drawMy(){
 const markPreset = () => document.querySelectorAll('.presets button').forEach(b => b.classList.toggle('on', b.dataset.id === st.preset));
 for(const [key, en, jp] of SECTIONS){
   const d = section(en, jp, !['burn', 'ember', 'move', 'img', 'obs'].includes(key));
+  if(key === 'toon') note(d, 'アニメ調の炎になるよ。炎を「外側・2段目・芯」の3色に区切って、境目にフチ線を引くよ。しきい値で各色の太さが変わるよ。煙を表示している場合は、煙も2色＋フチ線になるよ。');
   for(const p of P) if(p[2] === key) addParam(d, p);
   if(key === 'emit'){
     const row = document.createElement('div'); row.className = 'btns';
